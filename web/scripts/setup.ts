@@ -1,4 +1,4 @@
-/** Brings the database up to date and creates the first administrator. Safe to run on every deploy. */
+/** Brings the database up to date and creates the first administrator and the test account. Safe to run on every deploy. */
 import { eq, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { closeDb, db, t } from "../src/server/db";
@@ -18,4 +18,15 @@ if (env.adminEmail && env.adminPassword) {
     console.log(`Administrator ${env.adminEmail} created.`);
   }
 } else if (!count) console.warn("No accounts yet. Set ADMIN_EMAIL and ADMIN_PASSWORD, then run this again.");
+
+// An ordinary account in a workspace of its own, for store reviewers: it sees nothing of the team.
+if (env.testEmail && env.testPassword) {
+  const [existing] = await db.select().from(t.users).where(eq(t.users.email, env.testEmail));
+  if (existing) console.log("The test account already exists; left unchanged.");
+  else {
+    if (env.testPassword.length < 8) throw new Error("TEST_PASSWORD must have at least 8 characters.");
+    await db.transaction((tx) => createUser(tx, { email: env.testEmail, name: "Test Account", password: env.testPassword, locale: "en" }));
+    console.log("Test account created.");
+  }
+}
 await closeDb();

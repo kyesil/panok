@@ -22,6 +22,8 @@ export const env = {
   get adminEmail() { return read("ADMIN_EMAIL").toLowerCase(); },
   get adminPassword() { return read("ADMIN_PASSWORD"); },
   get adminName() { return read("ADMIN_NAME", "Admin"); },
+  get testEmail() { return read("TEST_EMAIL").toLowerCase(); },
+  get testPassword() { return read("TEST_PASSWORD"); },
   get resendKey() { return read("RESEND_API_KEY"); },
   get mailFrom() { return read("MAIL_FROM", "Panok <panok@ewaverim.com>"); },
   get storageDriver(): "s3" | "local" { return read("STORAGE_DRIVER", "local") === "s3" ? "s3" : "local"; },

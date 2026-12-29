@@ -169,7 +169,7 @@ The camera and photo library are used only when the person adds a picture to a c
 
 | Question | Answer |
 |---|---|
-| App access | All functionality is available without special access, except syncing with a team account |
+| App access | Some parts are restricted (team sync needs an account). Give the test account: `TEST_EMAIL` and `TEST_PASSWORD` in the server's environment |
 | Ads | No |
 | Target age | 18 and over; not designed for children |
 | Content rating | All other app types. No violence, sexual content, language, drugs or gambling. People can exchange content: yes, only inside their own team. Location sharing: no. Purchases: no |
