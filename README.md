@@ -84,7 +84,6 @@ Dokap takes a backup, switches to the new version, and returns to the old one if
 ## AI
 
 - **In the app:** add one or more providers: OpenAI, Claude, OpenRouter, Hugging Face, Gemini and others, a local server such as Ollama or LM Studio, or any OpenAI-compatible address. An administrator adds them for every workspace under Administration › AI, where the rules the assistant keeps to are also edited; a workspace admin can add a separate key under Settings › AI. Then use "Ask Panok" or mention `@Panok` in a comment. Answers read cards and the text inside files, and change nothing.
-- **With a ChatGPT plan:** each person can connect their own under Profile. It is on when Panok runs on localhost; elsewhere `CHATGPT_PLAN=true` turns it on. Read OpenAI's terms for apps on a remote server first.
 - **From outside (MCP):** create a `pnk_…` key under Settings › API and MCP.
 
 ```sh
