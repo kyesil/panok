@@ -1,0 +1,67 @@
+/** One sentence for one event, shared by the web UI, e-mails and push. Pure: safe on client and server. */
+export type Locale = "tr" | "en";
+export const localeOf = (value: unknown, fallback: Locale = "tr"): Locale => (value === "tr" || value === "en" ? value : fallback);
+
+/** The language someone chose, or else the one their device last reported. */
+export const localeFor = (prefs: Record<string, unknown> | undefined) => localeOf(prefs?.locale, localeOf(prefs?.deviceLocale));
+
+type Data = Record<string, any>;
+
+export function formatDate(locale: Locale, value: string | Date, withTime: boolean, timeZone?: string) {
+  const date = new Date(value);
+  const sameYear = date.getFullYear() === new Date().getFullYear();
+  return new Intl.DateTimeFormat(locale === "tr" ? "tr-TR" : "en-GB", {
+    day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }),
+    ...(withTime ? { hour: "2-digit", minute: "2-digit" } : {}), timeZone,
+  }).format(date);
+}
+
+/** What happened, without the actor: "Yapılıyor sütununa taşıdı". */
+export function describeActivity(locale: Locale, type: string, d: Data, timeZone?: string): string {
+  const tr = locale === "tr";
+  const people = (d.names as string[] | undefined)?.join(", ") ?? "";
+  switch (type) {
+    case "card.created": return tr ? "kartı oluşturdu" : "created the card";
+    case "card.moved": return tr ? `kartı taşıdı: ${d.fromName} → ${d.toName}` : `moved ${d.fromName} → ${d.toName}`;
+    case "card.completed": return tr ? `işi bitirdi (${d.toName})` : `finished the job (${d.toName})`;
+    case "card.reopened": return tr ? `işi yeniden açtı (${d.toName})` : `reopened the job (${d.toName})`;
+    case "card.renamed": return tr ? `adını “${d.to}” yaptı` : `renamed it “${d.to}”`;
+    case "card.described": return tr ? "açıklamayı güncelledi" : "updated the description";
+    case "card.due": return d.dueAt
+      ? (tr ? `tarihi ${formatDate(locale, d.dueAt, d.hasTime, timeZone)} yaptı` : `set the date to ${formatDate(locale, d.dueAt, d.hasTime, timeZone)}`)
+      : (tr ? "tarihi kaldırdı" : "removed the date");
+    case "card.organization": return d.name
+      ? (tr ? `kurumu ${d.name} yaptı` : `set the institution to ${d.name}`)
+      : (tr ? "kurumu kaldırdı" : "removed the institution");
+    case "card.archived": return tr ? "kartı arşivledi" : "archived the card";
+    case "card.restored": return tr ? "kartı arşivden çıkardı" : "restored the card";
+    case "card.assigned": return tr ? `atadı: ${people}` : `assigned ${people}`;
+    case "card.unassigned": return tr ? `atamayı kaldırdı: ${people}` : `unassigned ${people}`;
+    case "subtask.added": return tr ? `alt görev ekledi: ${d.title}` : `added a subtask: ${d.title}`;
+    case "subtask.done": return tr ? `alt görevi bitirdi: ${d.title}` : `finished a subtask: ${d.title}`;
+    case "subtask.undone": return tr ? `alt görevi yeniden açtı: ${d.title}` : `reopened a subtask: ${d.title}`;
+    case "comment.added": return String(d.excerpt ?? "");
+    case "comment.removed": return tr ? "yorumunu sildi" : "deleted a comment";
+    case "file.added": return tr ? `dosya ekledi: ${d.name}` : `attached ${d.name}`;
+    case "file.removed": return tr ? `dosyayı kaldırdı: ${d.name}` : `removed ${d.name}`;
+    default: return type;
+  }
+}
+
+/** A notification, actor included: "Ayşe size bir iş atadı". */
+export function describeNotification(locale: Locale, type: string, d: Data, timeZone?: string): string {
+  const tr = locale === "tr";
+  const who = (d.actor as string | null) ?? "Panok";
+  switch (type) {
+    case "assigned": return tr ? `${who} size bir iş atadı` : `${who} assigned you a job`;
+    case "mentioned": return tr ? `${who} sizden bahsetti` : `${who} mentioned you`;
+    case "commented": return tr ? `${who} yorum yazdı` : `${who} commented`;
+    case "moved": return tr ? `${who} kartı ${d.toName} sütununa taşıdı` : `${who} moved the card to ${d.toName}`;
+    case "completed": return tr ? `${who} işi bitirdi` : `${who} finished the job`;
+    case "updated": return `${who} ${describeActivity(locale, String(d.activity), d, timeZone)}`;
+    case "reminder": return tr
+      ? `Hatırlatma: ${formatDate(locale, d.dueAt, d.hasTime, timeZone)}`
+      : `Reminder: ${formatDate(locale, d.dueAt, d.hasTime, timeZone)}`;
+    default: return who;
+  }
+}

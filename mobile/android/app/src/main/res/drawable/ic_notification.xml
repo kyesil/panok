@@ -1,0 +1,6 @@
+<!-- The mark in one colour: the ring and the card in front. Also used for themed icons. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2.4" android:pathData="M8.5,3.2h7a5.3,5.3 0 0 1 5.3,5.3v7a5.3,5.3 0 0 1 -5.3,5.3h-7a5.3,5.3 0 0 1 -5.3,-5.3v-7a5.3,5.3 0 0 1 5.3,-5.3z" />
+    <path android:fillColor="#99FFFFFF" android:pathData="M8.1,7.8h4.6a1.1,1.1 0 0 1 1.1,1.1v1.3h-2.6a1.8,1.8 0 0 0 -1.8,1.8v1.2h-1.3a1.1,1.1 0 0 1 -1.1,-1.1v-3.2a1.1,1.1 0 0 1 1.1,-1.1z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M11.3,11.3h4.6a1.1,1.1 0 0 1 1.1,1.1v2.8a1.1,1.1 0 0 1 -1.1,1.1h-4.6a1.1,1.1 0 0 1 -1.1,-1.1v-2.8a1.1,1.1 0 0 1 1.1,-1.1z" />
+</vector>

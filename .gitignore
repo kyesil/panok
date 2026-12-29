@@ -1,0 +1,29 @@
+node_modules/
+dist/
+.vercel/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+.impeccable/review/
+.impeccable/config.local.json
+web/test-results/
+web/playwright-report/
+web/pnpm-lock.yaml
+
+# Signing and Firebase files stay on the machine that builds
+*.jks
+*.keystore
+*.p8
+*.p12
+*.mobileprovision
+key.properties
+/mobile/firebase.json
+google-services.json
+GoogleService-Info.plist
+*service-account*.json
+*firebase-adminsdk*.json
+
+# Internal reviews
+/docs/reviews/

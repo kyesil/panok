@@ -1,0 +1,444 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../core/api.dart';
+import '../core/dates.dart';
+import '../core/i18n.dart';
+import '../core/models.dart';
+import '../core/session.dart';
+import '../core/theme.dart';
+import 'card.dart';
+
+final accounts = Accounts();
+final navigator = GlobalKey<NavigatorState>();
+final messenger = GlobalKey<ScaffoldMessengerState>();
+Session get session => accounts.session!;
+Workspace get ws => session.workspace!;
+
+/* ---- telling people things ------------------------------------------------ */
+String errorText(Object error) {
+  final key = 'errors.${error is ApiError ? error.code : 'server_error'}';
+  return t(hasText(key) ? key : 'errors.server_error');
+}
+
+void toast(String text, {String? action, VoidCallback? run}) {
+  messenger.currentState
+    ?..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(text, maxLines: 4, overflow: TextOverflow.ellipsis), duration: Duration(seconds: action == null ? 4 : 8), persist: false, action: action == null ? null : SnackBarAction(label: action, onPressed: run!)));
+}
+
+/// Runs a change and says why when it fails. Null means it did not happen.
+Future<T?> attempt<T extends Object>(Future<T?> Function() work) async {
+  try {
+    return await work();
+  } on Exception catch (error) {
+    toast(errorText(error));
+    return null;
+  }
+}
+Future<dynamic> send(String method, String path, [Object? body]) => attempt<Object>(() async => await session.send(method, path, body) as Object? ?? true);
+
+Future<bool> confirm(BuildContext context, {required String title, String? text, required String action, bool danger = true}) async => await showDialog<bool>(
+  context: context,
+  builder: (context) => AlertDialog(
+    title: Text(title), content: text == null ? null : Text(text),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context, false), child: Text(t('cancel'))),
+      FilledButton(onPressed: () => Navigator.pop(context, true), style: danger ? FilledButton.styleFrom(backgroundColor: context.colors.error, foregroundColor: context.colors.onError) : null, child: Text(action)),
+    ],
+  ),
+) ?? false;
+
+/// Asks for one line of text. Null when it was closed or left empty.
+Future<String?> askText(BuildContext context, {required String title, String start = '', String? hint, String? action, int max = 120}) async {
+  final box = TextEditingController(text: start);
+  final value = await sheet<String>(context, title: title, builder: (context) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      TextField(controller: box, autofocus: true, maxLength: max, textCapitalization: TextCapitalization.sentences, decoration: InputDecoration(hintText: hint, counterText: ''), onSubmitted: (value) => Navigator.pop(context, value)),
+      const SizedBox(height: 12),
+      FilledButton(onPressed: () => Navigator.pop(context, box.text), child: Text(action ?? t('save'))),
+    ]),
+  ));
+  return value == null || value.trim().isEmpty ? null : value.trim();
+}
+
+Future<T?> sheet<T>(BuildContext context, {required String title, required WidgetBuilder builder, bool tall = false}) => showModalBottomSheet<T>(
+  context: context, isScrollControlled: true, useSafeArea: true,
+  builder: (context) => Padding(
+    padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+    child: ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * (tall ? .9 : .78), minHeight: tall ? MediaQuery.sizeOf(context).height * .6 : 0),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 10), child: Semantics(header: true, child: Text(title, style: context.type.titleLarge))),
+        Flexible(child: SingleChildScrollView(child: SafeArea(top: false, child: builder(context)))),
+      ]),
+    ),
+  ),
+);
+
+Future<void> openUrl(Uri uri) async {
+  if (!await launchUrl(uri, mode: LaunchMode.externalApplication).catchError((_) => false)) toast(t('errors.server_error'));
+}
+void call(String phone) => unawaited(openUrl(Uri(scheme: 'tel', path: phone.replaceAll(RegExp(r'[^\d+]'), ''))));
+void directions(OrgData place) => unawaited(openUrl(Uri.https('www.google.com', '/maps/dir/', {'api': '1', 'destination': place.lat != null && place.lng != null ? '${place.lat},${place.lng}' : [place.name, ?place.address].join(', ')})));
+
+/* ---- live data --------------------------------------------------------------- */
+typedef WatchBuilder = Widget Function(BuildContext context, dynamic data, Resource item);
+
+/// Shows something the server knows and keeps it current while it is on screen.
+class Watch extends StatefulWidget {
+  const Watch(this.path, {super.key, required this.builder, this.waiting});
+  final String path;
+  final WatchBuilder builder;
+  final Widget? waiting;
+  @override
+  State<Watch> createState() => _WatchState();
+}
+
+class _WatchState extends State<Watch> {
+  late Session _from = session;
+  late Resource _item;
+  dynamic _last;
+  @override
+  void initState() { super.initState(); _attach(); }
+  void _attach() { _from = session; _item = _from.resource(widget.path)..addListener(_changed); _from.watch(_item); }
+  void _detach() { _item.removeListener(_changed); _from.unwatch(_item); }
+  void _changed() { if (mounted) setState(() {}); }
+  @override
+  void didUpdateWidget(Watch old) { super.didUpdateWidget(old); if (old.path != widget.path || (accounts.session != null && _from != accounts.session)) { _detach(); _attach(); } }
+  @override
+  void dispose() { _detach(); super.dispose(); }
+
+  @override
+  Widget build(BuildContext context) {
+    // Another filter keeps the last answer on screen until its own arrives.
+    final data = _item.data ?? (_item.error == null ? _last : null);
+    if (data != null) { _last = data; return widget.builder(context, data, _item); }
+    if (_item.error != null) return Empty(errorText(_item.error!), action: t('retry'), onAction: _item.refresh);
+    return widget.waiting ?? const Bones();
+  }
+}
+
+class Bones extends StatelessWidget {
+  const Bones({super.key, this.rows = 6});
+  final int rows;
+  @override
+  Widget build(BuildContext context) => Semantics(label: t('loading'), child: Padding(
+    padding: const EdgeInsets.all(16),
+    child: Column(children: [for (var i = 0; i < rows; i++) Container(height: 68, margin: const EdgeInsets.only(bottom: 8), decoration: BoxDecoration(color: context.colors.onSurface.withValues(alpha: .06), borderRadius: BorderRadius.circular(10)))]),
+  ));
+}
+
+class Empty extends StatelessWidget {
+  const Empty(this.title, {super.key, this.hint, this.action, this.onAction});
+  final String title;
+  final String? hint, action;
+  final VoidCallback? onAction;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 44),
+    child: Column(mainAxisSize: MainAxisSize.min, children: [
+      Text(title, textAlign: TextAlign.center, style: context.type.titleMedium),
+      if (hint != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(hint!, textAlign: TextAlign.center, style: context.type.bodyMedium!.copyWith(color: context.shades.muted))),
+      if (action != null) Padding(padding: const EdgeInsets.only(top: 16), child: OutlinedButton(onPressed: onAction, child: Text(action!))),
+    ]),
+  );
+}
+
+/* ---- small parts --------------------------------------------------------------- */
+class Panel extends StatelessWidget {
+  const Panel({super.key, required this.child, this.margin = const EdgeInsets.symmetric(horizontal: 12)});
+  final Widget child;
+  final EdgeInsets margin;
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: margin,
+    decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), boxShadow: context.shades.dark ? null : const [BoxShadow(color: Color(0x1A161E18), blurRadius: 2, offset: Offset(0, 1))]),
+    child: Material(color: context.colors.surface, borderRadius: BorderRadius.circular(12), clipBehavior: Clip.antiAlias, child: child),
+  );
+}
+
+class Lines extends StatelessWidget {
+  const Lines(this.children, {super.key});
+  final List<Widget> children;
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final (i, child) in children.indexed) ...[if (i > 0) Divider(color: context.shades.line.withValues(alpha: .7)), child]]);
+}
+
+class Heading extends StatelessWidget {
+  const Heading(this.text, {super.key, this.count, this.color, this.trailing});
+  final String text;
+  final int? count;
+  final Color? color;
+  final Widget? trailing;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(18, 20, 12, 8),
+    child: Row(children: [
+      Expanded(child: Row(children: [
+        Flexible(child: Semantics(header: true, child: Text(text, style: context.type.titleMedium!.copyWith(color: color)))),
+      if (count != null) Padding(padding: const EdgeInsets.only(left: 8), child: Text('$count', style: context.type.bodyMedium!.copyWith(color: context.shades.muted))),
+      ])),
+      ?trailing,
+    ]),
+  );
+}
+
+const _personHues = ['sage', 'lagoon', 'sky', 'slate', 'rose', 'apricot', 'sand', 'olive'];
+class Avatar extends StatelessWidget {
+  const Avatar({super.key, required this.id, required this.name, this.size = 28, this.ring = false});
+  final String? id;
+  final String name;
+  final double size;
+  final bool ring;
+  @override
+  Widget build(BuildContext context) {
+    if (id == null) return Image.asset('assets/brand/mark.png', width: size, height: size, semanticLabel: 'Panok');
+    final hue = context.hue(_personHues[id!.codeUnits.fold(0, (sum, unit) => (sum * 31 + unit) & 0xFFFFFF) % 8]);
+    return Semantics(label: name, excludeSemantics: true, child: Container(
+      width: size, height: size, alignment: Alignment.center,
+      decoration: BoxDecoration(color: hue.ground, shape: BoxShape.circle, border: ring ? Border.all(color: context.colors.surface, width: 1.5) : null),
+      child: Text(initials(name), textScaler: TextScaler.noScaling, style: TextStyle(fontSize: size * .38, fontWeight: FontWeight.w600, color: hue.ink, height: 1)),
+    ));
+  }
+}
+
+class Avatars extends StatelessWidget {
+  const Avatars(this.ids, {super.key, this.size = 24});
+  final List<String> ids;
+  final double size;
+  @override
+  Widget build(BuildContext context) {
+    final people = [for (final id in ids) ?ws.member(id)];
+    if (people.isEmpty) return const SizedBox();
+    final shown = people.take(3).toList();
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      for (final (i, person) in shown.indexed) Transform.translate(offset: Offset(-5.0 * i, 0), child: Avatar(id: person.id, name: person.name, size: size, ring: true)),
+      if (people.length > 3) Text('+${people.length - 3}', style: context.type.bodySmall),
+    ]);
+  }
+}
+
+class Chip2 extends StatelessWidget {
+  const Chip2({super.key, required this.text, this.lead, required this.hue, this.icon, this.struck = false});
+  final String text;
+  final String? lead;
+  final Hue hue;
+  final IconData? icon;
+  final bool struck;
+  @override
+  Widget build(BuildContext context) {
+    final style = context.type.labelMedium!.copyWith(color: hue.ink, decoration: struck ? TextDecoration.lineThrough : null);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+      decoration: BoxDecoration(color: hue.ground, borderRadius: BorderRadius.circular(6)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        if (icon != null) Padding(padding: const EdgeInsets.only(right: 4), child: Icon(icon, size: 12, color: hue.ink)),
+        if (lead != null) Flexible(child: Text('$lead · ', maxLines: 1, overflow: TextOverflow.ellipsis, style: style.copyWith(fontWeight: FontWeight.w400))),
+        Flexible(flex: 2, child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: style)),
+      ]),
+    );
+  }
+}
+
+class ColumnChip extends StatelessWidget {
+  const ColumnChip(this.card, {super.key, this.board = true});
+  final CardData card;
+  final bool board;
+  @override
+  Widget build(BuildContext context) {
+    final here = ws.column(card.columnId), parent = ws.board(card.boardId);
+    return Chip2(text: here?.name ?? '', lead: board ? parent?.name : null, hue: context.hue(parent?.color), icon: here?.kind == 'done' ? LucideIcons.check : null, struck: here?.kind == 'cancelled');
+  }
+}
+
+class LabelChips extends StatelessWidget {
+  const LabelChips(this.ids, {super.key});
+  final List<String> ids;
+  @override
+  Widget build(BuildContext context) => Wrap(spacing: 4, runSpacing: 4, children: [for (final label in ws.labels) if (ids.contains(label.id)) Chip2(text: label.name, hue: context.hue(label.color))]);
+}
+
+class DueChip extends StatelessWidget {
+  const DueChip(this.card, {super.key});
+  final CardData card;
+  @override
+  Widget build(BuildContext context) {
+    final due = card.dueAt;
+    if (due == null) return const SizedBox();
+    final open = ws.column(card.columnId)?.kind == 'normal', late = open && isLate(card), soon = open && !late && dayDistance(due) == 0;
+    final color = late ? context.colors.error : soon ? context.shades.warning : context.shades.muted;
+    final text = dueText(due, card.dueHasTime);
+    return Semantics(label: late ? '${t('overdue')}: $text' : text, excludeSemantics: true, child: Container(
+      padding: late ? const EdgeInsets.symmetric(horizontal: 6, vertical: 2) : null,
+      decoration: late ? BoxDecoration(color: color.withValues(alpha: .1), borderRadius: BorderRadius.circular(6)) : null,
+      child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(LucideIcons.calendarClock, size: 14, color: color), const SizedBox(width: 4), Text(text, style: context.type.labelMedium!.copyWith(color: color))]),
+    ));
+  }
+}
+
+class Counts extends StatelessWidget {
+  const Counts(this.card, {super.key});
+  final CardData card;
+  @override
+  Widget build(BuildContext context) {
+    Widget one(IconData icon, String text, {Color? color}) => Row(mainAxisSize: MainAxisSize.min, children: [Icon(icon, size: 14, color: color ?? context.shades.muted), if (text.isNotEmpty) Padding(padding: const EdgeInsets.only(left: 3), child: Text(text, style: context.type.labelMedium!.copyWith(color: color ?? context.shades.muted)))]);
+    return Wrap(spacing: 10, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+      if (card.hasDescription) one(LucideIcons.textAlignStart, ''),
+      if (card.subtasksTotal > 0) one(LucideIcons.listChecks, '${card.subtasksDone}/${card.subtasksTotal}', color: card.subtasksDone == card.subtasksTotal ? context.shades.success : null),
+      if (card.commentCount > 0) one(LucideIcons.messageSquare, '${card.commentCount}'),
+      if (card.fileCount > 0) one(LucideIcons.paperclip, '${card.fileCount}'),
+    ]);
+  }
+}
+
+/// The ring on every card: finish it, or bring it back to the last working column.
+class DoneRing extends StatelessWidget {
+  const DoneRing(this.card, {super.key});
+  final CardData card;
+  @override
+  Widget build(BuildContext context) {
+    final kind = ws.column(card.columnId)?.kind, done = kind == 'done';
+    final color = done ? context.shades.success : context.shades.muted;
+    return Semantics(
+      button: true, checked: done, label: '${kind == 'normal' ? t('complete') : t('reopen')}: ${card.title}', excludeSemantics: true, onTap: () => toggleDone(card),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque, onTap: () => toggleDone(card),
+        child: SizedBox(width: 44, height: 44, child: Center(child: AnimatedContainer(
+          duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 180), curve: Curves.easeOutCubic,
+          width: 21, height: 21, decoration: BoxDecoration(shape: BoxShape.circle, color: done ? color : Colors.transparent, border: Border.all(color: color, width: 1.6)),
+          child: done ? Icon(LucideIcons.check, size: 13, color: context.colors.surface) : kind == 'cancelled' ? Icon(LucideIcons.minus, size: 13, color: color) : null,
+        ))),
+      ),
+    );
+  }
+}
+
+String lastState(CardData card) {
+  final last = card.lastActivity;
+  if (last == null) return ago(card.lastActivityAt);
+  final what = describeActivity(last['type'], (last['data'] as Map).cast<String, dynamic>());
+  return '${'${last['actor'] ?? 'Panok'}'.split(' ').first} ${last['type'] == 'comment.added' ? '“$what”' : what} · ${ago(card.lastActivityAt)}';
+}
+
+/// A card as a line: the home queue, the card list and a board's list view.
+class CardRow extends StatelessWidget {
+  const CardRow(this.card, {super.key, this.board = true, this.column = true});
+  final CardData card;
+  final bool board, column;
+  @override
+  Widget build(BuildContext context) {
+    final organization = ws.organization(card.organizationId), contact = ws.contact(card.contactId);
+    final phone = contact?.phone ?? organization?.phone;
+    final people = [for (final id in card.assigneeIds) ?ws.member(id)?.name.split(' ').first], who = people.isEmpty ? null : people.length == 1 ? people.first : '${people.first} +${people.length - 1}';
+    Widget action(IconData icon, String label, VoidCallback run) => IconButton(onPressed: run, tooltip: label, icon: Icon(icon, size: 19, color: context.shades.muted), constraints: const BoxConstraints(minWidth: 44, minHeight: 44), padding: EdgeInsets.zero);
+    return InkWell(
+      onTap: () => openCard(card.id),
+      child: Padding(padding: const EdgeInsets.fromLTRB(2, 4, 4, 2), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        DoneRing(card),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Padding(padding: const EdgeInsets.only(top: 11, right: 8), child: Text(card.title, style: context.type.titleSmall!.copyWith(fontWeight: FontWeight.w500))),
+          Padding(padding: const EdgeInsets.only(top: 6, right: 8), child: Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            if (column) ColumnChip(card, board: board),
+            if (organization != null) Text(organization.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.type.bodySmall),
+          ])),
+          Padding(padding: const EdgeInsets.only(top: 5, right: 8), child: Text(lastState(card), maxLines: 1, overflow: TextOverflow.ellipsis, style: context.type.bodySmall)),
+          Row(children: [
+            Expanded(child: Wrap(spacing: 10, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [DueChip(card), if (who != null) Text(who, style: context.type.labelMedium), Counts(card)])),
+            if (phone != null) action(LucideIcons.phone, '${t('call')}: ${contact?.name ?? organization?.name}', () => call(phone)),
+            if (organization != null && organization.hasPlace) action(LucideIcons.mapPin, '${t('directions')}: ${organization.name}', () => directions(organization)),
+            action(LucideIcons.arrowRightLeft, '${t('move')}: ${card.title}', () => chooseColumn(context, card)),
+          ]),
+        ])),
+      ])),
+    );
+  }
+}
+
+/* ---- what can be done to a card --------------------------------------------------- */
+void openCard(String id) {
+  navigator.currentState!.push(MaterialPageRoute<void>(settings: RouteSettings(name: '/c/$id'), builder: (_) => CardScreen(id)));
+}
+
+Future<void> chooseColumn(BuildContext context, CardData card) async {
+  final order = session.orderOf(card.columnId), at = order.indexOf(card.id);
+  // Wrapped, because "to the end" is null.
+  final place = await sheet<({String column, String? before})>(context, title: t('moveTo'), builder: (context) => Column(children: [
+    if (at >= 0 && order.length > 1) ...[
+      Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Wrap(spacing: 8, runSpacing: 8, children: [
+        for (final (name, icon, before, can) in [
+          ('toTop', LucideIcons.arrowUpToLine, order.first, at > 0), ('moveUp', LucideIcons.arrowUp, at > 0 ? order[at - 1] : null, at > 0),
+          ('moveDown', LucideIcons.arrowDown, at + 2 < order.length ? order[at + 2] : null, at < order.length - 1), ('toBottom', LucideIcons.arrowDownToLine, null, at < order.length - 1),
+        ]) OutlinedButton.icon(onPressed: can ? () => Navigator.pop(context, (column: card.columnId, before: before)) : null, icon: Icon(icon, size: 18), label: Text(t(name))),
+      ])),
+      const SizedBox(height: 8),
+    ],
+    for (final board in [...ws.boards.where((board) => board.id == card.boardId), ...ws.boards.where((board) => board.id != card.boardId)]) ...[
+      if (ws.boards.length > 1) Heading(board.name),
+      for (final column in board.columns) ListTile(
+        minTileHeight: 48, enabled: column.id != card.columnId, onTap: () => Navigator.pop(context, (column: column.id, before: null)),
+        leading: Icon(column.kind == 'done' ? LucideIcons.circleCheck : column.kind == 'cancelled' ? LucideIcons.circleMinus : LucideIcons.circle, size: 19, color: context.hue(board.color).dot),
+        title: Text(column.name), trailing: column.id == card.columnId ? const Icon(LucideIcons.check, size: 18) : null,
+      ),
+    ],
+  ]));
+  if (place != null) await moveCard(card, place.column, place.before);
+}
+
+/// Moves on screen at once, then on the server, and offers the way back.
+Future<void> moveCard(CardData card, String columnId, String? beforeId) async {
+  final from = card.columnId, to = ws.column(columnId), order = session.orderOf(from), at = order.indexOf(card.id);
+  if (to == null || beforeId == card.id || (from == columnId && at >= 0 && beforeId == order.elementAtOrNull(at + 1))) return;
+  final here = session, title = card.title;
+  final restore = here.placeCard(card.id, {'columnId': columnId, 'boardId': ws.boardOfColumn(columnId), 'completedAt': to.kind == 'done' ? DateTime.now().toUtc().toIso8601String() : null}, beforeId);
+  unawaited(HapticFeedback.lightImpact());
+  final result = await attempt<Object>(() async => await here.send('POST', '/cards/${card.id}/move', {'columnId': columnId, 'beforeId': beforeId, 'fromColumnId': from}));
+  if (result is! Map) return restore();
+  toast(from == columnId ? t('reordered', title) : t('moved', title, to.name), action: t('undo'), run: () async {
+    // Refused by the server when a colleague has touched the card since.
+    if (await attempt<Object>(() async => await here.send('POST', '/cards/${card.id}/move', {...(result['was'] as Map).cast<String, dynamic>(), 'version': result['version']})) != null) toast(t('undone'));
+  });
+}
+
+Future<void> toggleDone(CardData card) async {
+  final columns = ws.board(card.boardId)?.columns ?? [];
+  final finished = ws.column(card.columnId)?.kind != 'normal';
+  final target = finished ? columns.where((item) => item.kind == 'normal').lastOrNull : columns.where((item) => item.kind == 'done').firstOrNull;
+  if (target != null) await moveCard(card, target.id, session.firstIn(target.id));
+}
+
+Future<bool> patchCard(CardData card, Json changes, [Json? show]) async {
+  final restore = session.patchCard(card.id, show ?? changes);
+  final ok = await send('PATCH', '/cards/${card.id}', changes) != null;
+  if (!ok) restore();
+  return ok;
+}
+
+/// People and labels travel as what was added and removed, so a colleague's choice made at the same moment stays.
+Future<bool> chooseFor(CardData card, String key, Set<String> next) {
+  final now = {...(key == 'assigneeIds' ? card.assigneeIds : card.labelIds)};
+  final added = next.difference(now).toList(), removed = now.difference(next).toList();
+  if (added.isEmpty && removed.isEmpty) return Future.value(true);
+  return patchCard(card, key == 'assigneeIds' ? {'assign': added, 'unassign': removed} : {'addLabels': added, 'removeLabels': removed}, {key: next.toList()});
+}
+
+/// Something typed that did not reach the server. It waits here, apart from what is being typed next.
+class Unsaved extends StatelessWidget {
+  const Unsaved(this.text, {super.key, required this.onRetry, required this.onDiscard});
+  final String text;
+  final VoidCallback onRetry, onDiscard;
+  @override
+  Widget build(BuildContext context) => Semantics(liveRegion: true, child: Container(
+    margin: const EdgeInsets.fromLTRB(8, 0, 8, 6), padding: const EdgeInsets.fromLTRB(12, 8, 4, 0),
+    decoration: BoxDecoration(color: Color.alphaBlend(context.colors.error.withValues(alpha: .1), context.colors.surface), borderRadius: BorderRadius.circular(10)),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text.rich(TextSpan(children: [TextSpan(text: '${t('notSaved')}: ', style: TextStyle(color: context.colors.error, fontWeight: FontWeight.w600)), TextSpan(text: text)])),
+      Row(children: [TextButton(onPressed: onRetry, child: Text(t('retry'))), TextButton(onPressed: onDiscard, child: Text(t('discard')))]),
+    ]),
+  ));
+}

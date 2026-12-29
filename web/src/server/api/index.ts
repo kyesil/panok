@@ -1,0 +1,389 @@
+import { Hono, type Context } from "hono";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { z } from "zod";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { localeFor, localeOf } from "../../lib/describe";
+import { answerInComment, ask, deleteAiSettings, listModels, readAiSettings, saveAiSettings } from "../ai/assistant";
+import { handleMcp } from "../ai/mcp";
+import { background } from "../background";
+import { hashToken, newToken, safeEqual } from "../crypto";
+import { db, t } from "../db";
+import { env } from "../env";
+import { AppError, found } from "../errors";
+import { enter, type Ctx } from "../services/access";
+import * as auth from "../services/auth";
+import * as boards from "../services/boards";
+import * as cards from "../services/cards";
+import * as directory from "../services/directory";
+import * as files from "../services/files";
+import { maybeRunReminders, runMaintenance, startScheduler } from "../services/reminders";
+import * as workspaces from "../services/workspaces";
+
+type Env = { Variables: { session: auth.Session; ctx: Ctx } };
+type C = Context<Env>;
+const COOKIE = "panok_session";
+
+/* ---- input ------------------------------------------------------------- */
+const name = z.string().trim().min(1).max(120);
+const email = z.email().max(200);
+const password = z.string().min(8).max(200);
+const uuid = z.uuid();
+const date = z.iso.datetime({ offset: true }).transform((value) => new Date(value));
+const color = z.enum(["sage", "lagoon", "sky", "slate", "rose", "apricot", "sand", "olive"]);
+const locale = z.enum(["tr", "en"]);
+const optionalText = (max: number) => z.string().trim().max(max).nullish().transform((value) => (value === undefined ? undefined : value || null));
+const kind = z.enum(["normal", "done", "cancelled"]);
+
+async function body<S extends z.ZodType>(c: C, schema: S): Promise<z.output<S>> {
+  const parsed = schema.safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) throw new AppError("invalid", parsed.error.issues[0]?.message, parsed.error.issues.map(({ path, message }) => ({ path: path.join("."), message })));
+  return parsed.data;
+}
+function param(c: C, key: string) {
+  const value = uuid.safeParse(c.req.param(key));
+  if (!value.success) throw new AppError("not_found");
+  return value.data;
+}
+function query<S extends z.ZodType>(c: C, schema: S): z.output<S> {
+  const parsed = schema.safeParse(c.req.query());
+  if (!parsed.success) throw new AppError("invalid", parsed.error.issues[0]?.message);
+  return parsed.data;
+}
+
+/* ---- request identity --------------------------------------------------- */
+// Caddy and Vercel both write X-Forwarded-For themselves; X-Real-IP passes through Caddy as the visitor sent it.
+const ip = (c: C) => (c.req.header("x-forwarded-for")?.split(",")[0] ?? "local").trim();
+const language = (c: C) => localeOf(c.req.header("accept-language")?.slice(0, 2).toLowerCase(), "tr");
+const secure = () => env.appUrl.startsWith("https:");
+
+async function identify(c: C): Promise<auth.Session | null> {
+  const bearer = c.req.header("authorization")?.match(/^Bearer (.+)$/i)?.[1];
+  if (bearer) return auth.authenticate(bearer.trim());
+  const cookie = getCookie(c, COOKIE);
+  if (!cookie) return null;
+  // Cookies travel by themselves, so a write must prove it came from our own pages.
+  if (!["GET", "HEAD"].includes(c.req.method)) {
+    const origin = c.req.header("origin");
+    if (origin ? origin !== new URL(env.appUrl).origin : c.req.header("sec-fetch-site") !== "same-origin") throw new AppError("forbidden", "Wrong origin");
+  }
+  return auth.authenticate(cookie);
+}
+
+async function openSession(c: C, userId: string, client: "web" | "mobile") {
+  const { token, expiresAt } = await auth.createSession(userId, client, c.req.header("user-agent"));
+  if (client === "mobile") return { token };
+  setCookie(c, COOKIE, token, { httpOnly: true, sameSite: "Lax", secure: secure(), path: "/", expires: expiresAt });
+  return {};
+}
+
+startScheduler();
+const api = new Hono<Env>().basePath("/api");
+
+api.onError((error, c) => {
+  if (error instanceof AppError) return c.json({ error: { code: error.code, message: error.message, details: error.details } }, error.status as 400);
+  console.error(`[api] ${c.req.method} ${c.req.path}`, error);
+  return c.json({ error: { code: "server_error", message: "Something went wrong" } }, 500);
+});
+api.notFound((c) => c.json({ error: { code: "not_found", message: "No such endpoint" } }, 404));
+api.use(async (c, next) => { await next(); if (!c.res.headers.has("cache-control")) c.res.headers.set("cache-control", "no-store"); });
+
+/* ---- public --------------------------------------------------------------- */
+api.get("/health", async (c) => { await db.execute(sql`select 1`); return c.json({ app: "panok", ok: true, signup: env.allowSignup }); });
+
+const client = z.enum(["web", "mobile"]).default("web");
+api.post("/auth/login", async (c) => {
+  const input = await body(c, z.object({ email, password: z.string().min(1).max(200), client }));
+  const user = await auth.login(input.email, input.password, ip(c));
+  return c.json({ ok: true, ...(await openSession(c, user.id, input.client)) });
+});
+api.post("/auth/signup", async (c) => {
+  const input = await body(c, z.object({ email, name, password, client, locale: locale.optional() }));
+  const user = await auth.signup({ ...input, locale: input.locale ?? language(c) }, ip(c));
+  return c.json({ ok: true, ...(await openSession(c, user.id, input.client)) });
+});
+api.post("/auth/forgot", async (c) => {
+  const input = await body(c, z.object({ email }));
+  await auth.requestReset(input.email, ip(c));
+  return c.json({ ok: true });
+});
+api.post("/auth/reset", async (c) => {
+  const input = await body(c, z.object({ token: z.string().min(20), password }));
+  await auth.resetPassword(input.token, input.password);
+  return c.json({ ok: true });
+});
+api.get("/invites/:token", async (c) => c.json(await workspaces.readInvite(c.req.param("token"))));
+api.post("/invites/:token", async (c) => {
+  const input = await body(c, z.object({ account: z.object({ name, password, locale: locale.optional() }).optional(), client }));
+  const session = await identify(c);
+  if (session?.actor.key) throw new AppError("forbidden");
+  const { user, workspaceId } = await workspaces.acceptInvite(c.req.param("token"), session?.actor ?? null, input.account);
+  return c.json({ workspaceId, ...(session?.actor.userId === user.id ? {} : await openSession(c, user.id, input.client)) });
+});
+
+api.get("/cron/run", async (c) => {
+  const given = c.req.header("authorization")?.replace(/^Bearer /i, "") ?? "";
+  if (!env.cronSecret || !safeEqual(given, env.cronSecret)) throw new AppError("unauthorized");
+  return c.json(await runMaintenance());
+});
+
+/* ---- signed in ------------------------------------------------------------ */
+api.use(async (c, next) => {
+  const session = await identify(c);
+  if (!session) {
+    if (c.req.path === "/api/mcp") c.header("www-authenticate", 'Bearer realm="panok"');
+    throw new AppError("unauthorized");
+  }
+  c.set("session", session);
+  await next();
+});
+
+async function preferences(userId: string) {
+  const [user] = await db.select({ prefs: t.users.prefs }).from(t.users).where(eq(t.users.id, userId));
+  const zone = user?.prefs.timeZone;
+  return { locale: localeFor(user?.prefs), timeZone: typeof zone === "string" ? zone : "Europe/Istanbul" };
+}
+
+api.all("/mcp", async (c) => {
+  const { actor } = c.get("session");
+  return handleMcp(c.req.raw, actor, await preferences(actor.userId));
+});
+
+const me = new Hono<Env>();
+// An API key acts inside its workspace; it cannot touch the person's account.
+me.use(async (c, next) => { if (c.get("session").actor.key) throw new AppError("forbidden"); await next(); });
+const uid = (c: C) => c.get("session").actor.userId;
+
+me.get("/", async (c) => {
+  const [user] = await db.select().from(t.users).where(eq(t.users.id, uid(c)));
+  const list = await workspaces.listWorkspaces(uid(c));
+  const { passwordHash: _, createdAt: __, ...profile } = found(user);
+  const lastWorkspaceId = list.some((item) => item.id === user.lastWorkspaceId) ? user.lastWorkspaceId : list[0]?.id ?? null;
+  return c.json({ user: { ...profile, lastWorkspaceId }, workspaces: list, server: { url: env.appUrl, maxUploadBytes: env.maxUploadBytes, mail: !!env.resendKey, push: !!env.fcmServiceAccount } });
+});
+me.patch("/", async (c) => {
+  const input = await body(c, z.object({
+    name: name.optional(), lastWorkspaceId: uuid.optional(),
+    prefs: z.record(z.string().max(80), z.union([z.string().max(500), z.number(), z.boolean(), z.null(), z.array(z.string().max(80)).max(50)])).optional(),
+  }));
+  if (input.prefs?.timeZone) try { new Intl.DateTimeFormat("en", { timeZone: String(input.prefs.timeZone) }); } catch { throw new AppError("invalid", "Unknown time zone"); }
+  if (input.lastWorkspaceId) await enter(c.get("session").actor, input.lastWorkspaceId);
+  const { prefs, ...rest } = input;
+  await db.update(t.users).set({
+    ...rest,
+    // Merged in the database, so two open tabs do not undo each other. Null removes a key.
+    ...(prefs ? { prefs: sql`jsonb_strip_nulls(${t.users.prefs} || ${JSON.stringify(prefs)}::jsonb)` } : { name: rest.name ?? sql`${t.users.name}` }),
+  }).where(eq(t.users.id, uid(c)));
+  return c.json({ ok: true });
+});
+me.post("/password", async (c) => {
+  const input = await body(c, z.object({ current: z.string().min(1).max(200), next: password }));
+  await auth.changePassword(uid(c), found(c.get("session").sessionId), input.current, input.next);
+  return c.json({ ok: true });
+});
+me.post("/logout", async (c) => {
+  await auth.logout(found(c.get("session").sessionId));
+  deleteCookie(c, COOKIE, { path: "/" });
+  return c.json({ ok: true });
+});
+me.post("/workspaces", async (c) => {
+  const input = await body(c, z.object({ name, locale: locale.optional() }));
+  const ctx = await workspaces.createOwnWorkspace(c.get("session").actor, input.name, input.locale ?? language(c));
+  return c.json({ id: ctx.workspaceId }, 201);
+});
+
+me.get("/notifications", async (c) => {
+  const { before, unread } = query(c, z.object({ before: date.optional(), unread: z.stringbool().optional() }));
+  background("reminders", maybeRunReminders);
+  const actor = sql<string | null>`(select name from users a where a.id = ${t.notifications.actorId})`;
+  const [items, [count]] = await Promise.all([
+    db.select({
+      id: t.notifications.id, type: t.notifications.type, data: t.notifications.data, readAt: t.notifications.readAt, createdAt: t.notifications.createdAt,
+      workspaceId: t.notifications.workspaceId, boardId: t.notifications.boardId, cardId: t.notifications.cardId,
+      actorId: t.notifications.actorId, actor, cardTitle: t.cards.title, cardNumber: t.cards.number, boardName: t.boards.name, workspaceName: t.workspaces.name,
+    }).from(t.notifications).innerJoin(t.cards, eq(t.cards.id, t.notifications.cardId)).innerJoin(t.boards, eq(t.boards.id, t.cards.boardId))
+      .innerJoin(t.workspaces, eq(t.workspaces.id, t.notifications.workspaceId))
+      // Leaving a workspace also ends access to what was said in it.
+      .innerJoin(t.members, and(eq(t.members.workspaceId, t.notifications.workspaceId), eq(t.members.userId, t.notifications.userId)))
+      .where(and(eq(t.notifications.userId, uid(c)), unread ? isNull(t.notifications.readAt) : undefined, before ? sql`${t.notifications.createdAt} < ${before.toISOString()}` : undefined))
+      .orderBy(desc(t.notifications.createdAt)).limit(50),
+    db.select({ unread: sql<number>`count(*)::int` }).from(t.notifications)
+      .innerJoin(t.members, and(eq(t.members.workspaceId, t.notifications.workspaceId), eq(t.members.userId, t.notifications.userId)))
+      .where(and(eq(t.notifications.userId, uid(c)), isNull(t.notifications.readAt))),
+  ]);
+  return c.json({ items, unread: count.unread });
+});
+me.post("/notifications/read", async (c) => {
+  const input = await body(c, z.object({ ids: z.array(uuid).max(200).optional(), cardId: uuid.optional(), all: z.boolean().optional() }));
+  if (!input.ids && !input.cardId && !input.all) throw new AppError("invalid");
+  await db.update(t.notifications).set({ readAt: new Date() }).where(and(
+    eq(t.notifications.userId, uid(c)), isNull(t.notifications.readAt),
+    input.ids ? sql`${t.notifications.id} in ${input.ids.length ? input.ids : [null]}` : undefined,
+    input.cardId ? eq(t.notifications.cardId, input.cardId) : undefined));
+  return c.json({ ok: true });
+});
+
+me.post("/devices", async (c) => {
+  const input = await body(c, z.object({ token: z.string().min(10).max(500), platform: z.enum(["ios", "android"]), locale: locale.default("tr") }));
+  const values = { ...input, userId: uid(c), sessionId: c.get("session").sessionId };
+  // A phone handed to someone else must stop receiving the previous person's notifications.
+  await db.insert(t.devices).values(values).onConflictDoUpdate({ target: t.devices.token, set: values });
+  return c.json({ ok: true });
+});
+
+me.get("/keys", async (c) => c.json(await db.select({
+  id: t.apiKeys.id, name: t.apiKeys.name, prefix: t.apiKeys.prefix, scope: t.apiKeys.scope, contacts: t.apiKeys.contacts, workspaceId: t.apiKeys.workspaceId,
+  expiresAt: t.apiKeys.expiresAt, lastUsedAt: t.apiKeys.lastUsedAt, createdAt: t.apiKeys.createdAt,
+}).from(t.apiKeys).where(eq(t.apiKeys.userId, uid(c))).orderBy(desc(t.apiKeys.createdAt))));
+me.post("/keys", async (c) => {
+  const input = await body(c, z.object({ name, workspaceId: uuid, scope: z.enum(["read", "write"]).default("read"), contacts: z.boolean().default(false), days: z.number().int().min(1).max(3650).nullable().default(365) }));
+  await enter(c.get("session").actor, input.workspaceId);
+  const token = newToken(auth.API_KEY_PREFIX);
+  const { days, ...values } = input;
+  await db.insert(t.apiKeys).values({ ...values, userId: uid(c), prefix: token.slice(0, 10), tokenHash: hashToken(token), expiresAt: days ? new Date(Date.now() + days * 86_400_000) : null });
+  // Shown once; only its digest is kept.
+  return c.json({ token }, 201);
+});
+me.delete("/keys/:id", async (c) => {
+  await db.delete(t.apiKeys).where(and(eq(t.apiKeys.userId, uid(c)), eq(t.apiKeys.id, param(c, "id"))));
+  return c.json({ ok: true });
+});
+api.route("/me", me);
+
+api.put("/uploads/:id", async (c) => {
+  const length = Number(c.req.header("content-length") ?? 0);
+  if (length > env.maxUploadBytes) throw new AppError("file_too_large");
+  await files.receiveUpload(c.get("session").actor, param(c, "id"), c.req.raw);
+  return c.json({ ok: true });
+});
+
+/* ---- inside a workspace ---------------------------------------------------- */
+/** What a key may do is what the screen that made it says: read, and with "write" work on cards. Everything else needs the person. */
+const KEY_READS = /^\/(sync|home|activity|cards(\/[^/]+(\/files\/[^/]+)?)?)?$/;
+const KEY_WRITES = /^(POST \/cards(\/[^/]+\/(move|subtasks|comments|files|files\/[^/]+\/done))?|PATCH \/cards\/[^/]+(\/(subtasks|comments)\/[^/]+)?|DELETE \/cards\/[^/]+\/(subtasks|comments)\/[^/]+)$/;
+function assertKeyMay(c: C) {
+  const path = c.req.path.replace(/^\/api\/w\/[^/]+/, "").replace(/\/$/, "") || "/";
+  const reading = ["GET", "HEAD"].includes(c.req.method);
+  if (!reading && c.get("session").actor.key?.scope === "read") throw new AppError("read_only_key");
+  if (!(reading ? KEY_READS.test(path) : KEY_WRITES.test(`${c.req.method} ${path}`))) throw new AppError("forbidden", "API keys cannot do this");
+}
+const w = new Hono<Env>();
+w.use(async (c, next) => {
+  const { actor } = c.get("session");
+  if (actor.key) assertKeyMay(c);
+  c.set("ctx", await enter(actor, param(c, "ws")));
+  await next();
+});
+const cx = (c: C) => c.get("ctx");
+const ok = async (c: C, work: Promise<unknown>) => { await work; return c.json({ ok: true }); };
+
+w.get("/", async (c) => c.json(await workspaces.bootstrap(cx(c))));
+w.patch("/", async (c) => ok(c, workspaces.renameWorkspace(cx(c), (await body(c, z.object({ name }))).name)));
+w.delete("/", (c) => ok(c, workspaces.deleteWorkspace(cx(c))));
+w.get("/sync", async (c) => c.json(await workspaces.changesSince(cx(c), query(c, z.object({ since: z.coerce.number().int().min(0) })).since)));
+w.get("/home", async (c) => c.json(await cards.home(cx(c), (await preferences(cx(c).userId)).timeZone)));
+w.get("/activity", async (c) => c.json(await cards.listActivity(cx(c), query(c, z.object({ boardId: uuid.optional(), before: z.coerce.number().int().optional(), limit: z.coerce.number().int().min(1).max(200).optional() })))));
+
+w.patch("/members/:id", async (c) => ok(c, workspaces.setMemberRole(cx(c), param(c, "id"), (await body(c, z.object({ role: z.enum(["owner", "admin", "member"]) }))).role)));
+w.delete("/members/:id", (c) => ok(c, workspaces.removeMember(cx(c), param(c, "id"))));
+w.get("/invites", async (c) => c.json(await workspaces.listInvites(cx(c))));
+w.post("/invites", async (c) => {
+  const input = await body(c, z.object({ email, role: z.enum(["owner", "admin", "member"]).default("member") }));
+  return c.json(await workspaces.invite(cx(c), input.email, input.role), 201);
+});
+w.delete("/invites/:id", (c) => ok(c, workspaces.revokeInvite(cx(c), param(c, "id"))));
+
+w.post("/boards", async (c) => {
+  const input = await body(c, z.object({ name, color: color.default("sage"), locale: locale.optional() }));
+  return c.json(await boards.createBoard(cx(c), { ...input, locale: input.locale ?? language(c) }), 201);
+});
+w.patch("/boards/:id", async (c) => ok(c, boards.updateBoard(cx(c), param(c, "id"), await body(c, z.object({ name: name.optional(), color: color.optional(), archived: z.boolean().optional(), beforeId: uuid.nullable().optional() })))));
+w.delete("/boards/:id", (c) => ok(c, boards.deleteBoard(cx(c), param(c, "id"))));
+w.post("/boards/:id/columns", async (c) => c.json(await boards.createColumn(cx(c), param(c, "id"), await body(c, z.object({ name, kind: kind.default("normal") }))), 201));
+w.patch("/boards/:id/columns/:column", async (c) => ok(c, boards.updateColumn(cx(c), param(c, "id"), param(c, "column"), await body(c, z.object({ name: name.optional(), kind: kind.optional(), beforeId: uuid.nullable().optional() })))));
+w.delete("/boards/:id/columns/:column", (c) => ok(c, boards.deleteColumn(cx(c), param(c, "id"), param(c, "column"), query(c, z.object({ moveTo: uuid.optional() })).moveTo)));
+
+const ids = z.string().transform((value) => value.split(",").filter(Boolean)).pipe(z.array(uuid).max(50));
+const filter = z.object({
+  q: z.string().max(200).optional(), boardIds: ids.optional(), columnId: uuid.optional(), assigneeIds: z.string().transform((value) => value.split(",").filter(Boolean)).pipe(z.array(z.union([uuid, z.literal("none")])).max(50)).optional(), watcherId: uuid.optional(),
+  labelIds: ids.optional(), organizationIds: ids.optional(), status: z.enum(["open", "done", "cancelled", "all"]).optional(), due: z.enum(["overdue", "today", "week", "none", "any"]).optional(),
+  dueFrom: date.optional(), dueTo: date.optional(), staleDays: z.coerce.number().int().min(1).max(365).optional(), archived: z.stringbool().optional(),
+  sort: z.enum(["activity", "moved", "due", "created", "title", "position"]).optional(), limit: z.coerce.number().int().min(1).max(1000).optional(), offset: z.coerce.number().int().min(0).optional(),
+});
+w.get("/cards", async (c) => c.json(await cards.listCards(cx(c), { ...query(c, filter), timeZone: (await preferences(cx(c).userId)).timeZone })));
+
+const details = z.object({
+  title: z.string().trim().min(1).max(300), description: z.string().max(50_000), startAt: date.nullable(), dueAt: date.nullable(), dueHasTime: z.boolean(),
+  remindMinutes: z.number().int().min(0).max(43_200).nullable(), organizationId: uuid.nullable(), contactId: uuid.nullable(), archived: z.boolean(),
+  assigneeIds: z.array(uuid).max(50), watcherIds: z.array(uuid).max(50), labelIds: z.array(uuid).max(50), watching: z.boolean(),
+  descriptionWas: z.string().max(50_000), assign: z.array(uuid).max(50), unassign: z.array(uuid).max(50), addLabels: z.array(uuid).max(50), removeLabels: z.array(uuid).max(50),
+}).partial();
+w.post("/cards", async (c) => c.json(await cards.createCard(cx(c), await body(c, details.pick({ description: true, dueAt: true, dueHasTime: true, remindMinutes: true, organizationId: true, contactId: true, assigneeIds: true, labelIds: true })
+  .extend({ id: uuid.optional(), boardId: uuid.optional(), columnId: uuid.optional(), title: details.shape.title.unwrap(), top: z.boolean().optional() }))), 201));
+w.get("/cards/:id", async (c) => c.json(await cards.getCard(cx(c), param(c, "id"))));
+w.patch("/cards/:id", async (c) => ok(c, cards.updateCard(cx(c), param(c, "id"), await body(c, details))));
+w.post("/cards/:id/move", async (c) => c.json(await cards.moveCard(cx(c), param(c, "id"), await body(c, z.object({ columnId: uuid, beforeId: uuid.nullable().optional(), version: z.number().int().optional(), fromColumnId: uuid.optional() })))));
+w.delete("/cards/:id", (c) => ok(c, cards.deleteCard(cx(c), param(c, "id"))));
+
+const title = z.string().trim().min(1).max(300);
+w.post("/cards/:id/subtasks", async (c) => c.json(await cards.addSubtask(cx(c), param(c, "id"), (await body(c, z.object({ title }))).title), 201));
+w.patch("/cards/:id/subtasks/:sub", async (c) => ok(c, cards.updateSubtask(cx(c), param(c, "id"), param(c, "sub"), await body(c, z.object({ title: title.optional(), done: z.boolean().optional(), assigneeId: uuid.nullable().optional(), beforeId: uuid.nullable().optional() })))));
+w.delete("/cards/:id/subtasks/:sub", (c) => ok(c, cards.deleteSubtask(cx(c), param(c, "id"), param(c, "sub"))));
+
+const text = z.object({ body: z.string().trim().min(1).max(10_000) });
+w.post("/cards/:id/comments", async (c) => {
+  const ctx = cx(c);
+  const cardId = param(c, "id");
+  const input = await body(c, text);
+  const { asksAssistant, ...comment } = await cards.addComment(ctx, cardId, input.body);
+  if (asksAssistant) background("assistant", async () => answerInComment(ctx, cardId, input.body, await preferences(ctx.userId)));
+  return c.json({ ...comment, asksAssistant }, 201);
+});
+w.patch("/cards/:id/comments/:comment", async (c) => ok(c, cards.updateComment(cx(c), param(c, "id"), param(c, "comment"), (await body(c, text)).body)));
+w.delete("/cards/:id/comments/:comment", (c) => ok(c, cards.deleteComment(cx(c), param(c, "id"), param(c, "comment"))));
+
+w.post("/cards/:id/files", async (c) => c.json(await files.startUpload(cx(c), param(c, "id"), await body(c, z.object({
+  name: z.string().trim().min(1).max(200).transform((value) => value.replace(/[\u0000-\u001f/\\]/g, "_")), mime: z.string().max(150).transform((value) => (/^[\w.+-]+\/[\w.+-]+$/.test(value) ? value : "application/octet-stream")),
+  size: z.number().int().min(1),
+}))), 201));
+w.post("/cards/:id/files/:file/done", (c) => ok(c, files.finishUpload(cx(c), param(c, "id"), param(c, "file"))));
+w.get("/cards/:id/files/:file", async (c) => {
+  const file = await files.openFile(cx(c), param(c, "id"), param(c, "file"), c.req.query("download") === "1");
+  if ("redirect" in file) return c.redirect(file.redirect, 302);
+  return new Response(file.stream, { headers: {
+    "content-type": file.mime, "content-length": String(file.size), "content-disposition": file.disposition,
+    "x-content-type-options": "nosniff", "content-security-policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'", "cache-control": "private, max-age=300",
+  } });
+});
+w.delete("/cards/:id/files/:file", (c) => ok(c, files.removeFile(cx(c), param(c, "id"), param(c, "file"))));
+
+const label = z.object({ name: z.string().trim().min(1).max(60), color });
+w.post("/labels", async (c) => c.json(await directory.createLabel(cx(c), await body(c, label)), 201));
+w.patch("/labels/:id", async (c) => ok(c, directory.updateLabel(cx(c), param(c, "id"), await body(c, label))));
+w.delete("/labels/:id", (c) => ok(c, directory.deleteLabel(cx(c), param(c, "id"))));
+
+const organization = z.object({
+  name, kind: z.enum(["municipality", "company", "other"]).optional(), phone: optionalText(40), email: optionalText(200), address: optionalText(500),
+  lat: z.number().min(-90).max(90).nullish(), lng: z.number().min(-180).max(180).nullish(), notes: optionalText(5000),
+});
+const contact = z.object({ name, title: optionalText(120), phone: optionalText(40), email: optionalText(200) });
+w.post("/organizations", async (c) => c.json(await directory.createOrganization(cx(c), await body(c, organization)), 201));
+w.patch("/organizations/:id", async (c) => ok(c, directory.updateOrganization(cx(c), param(c, "id"), await body(c, organization))));
+w.delete("/organizations/:id", (c) => ok(c, directory.deleteOrganization(cx(c), param(c, "id"))));
+w.post("/organizations/:id/contacts", async (c) => c.json(await directory.createContact(cx(c), param(c, "id"), await body(c, contact)), 201));
+w.patch("/contacts/:id", async (c) => ok(c, directory.updateContact(cx(c), param(c, "id"), await body(c, contact))));
+w.delete("/contacts/:id", (c) => ok(c, directory.deleteContact(cx(c), param(c, "id"))));
+
+const provider = z.enum(["anthropic", "openai", "huggingface"]);
+const apiKey = z.string().trim().min(8).max(500);
+w.get("/ai", async (c) => c.json(await readAiSettings(cx(c))));
+w.post("/ai/models", async (c) => { const input = await body(c, z.object({ provider, apiKey })); return c.json(await listModels(cx(c), input.provider, input.apiKey)); });
+w.put("/ai", async (c) => ok(c, saveAiSettings(cx(c), await body(c, z.object({ provider, model: z.string().trim().min(1).max(200), apiKey: apiKey.optional() })))));
+w.delete("/ai", (c) => ok(c, deleteAiSettings(cx(c))));
+w.post("/ai/ask", async (c) => {
+  const input = await body(c, z.object({ boardId: uuid.optional(), turns: z.array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().min(1).max(20_000) })).min(1).max(20) }));
+  if (input.turns.at(-1)?.role !== "user") throw new AppError("invalid");
+  return c.json({ answer: await ask(cx(c), input.turns, { ...(await preferences(cx(c).userId)), boardId: input.boardId }) });
+});
+api.route("/w/:ws", w);
+
+export default api;

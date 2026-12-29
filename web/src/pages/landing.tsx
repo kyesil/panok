@@ -1,0 +1,87 @@
+import { AlignLeft, ArrowRightLeft, Check, ListChecks, MapPin, Phone } from "lucide";
+import type { CSSProperties } from "react";
+import type { Locale } from "../lib/describe";
+import { LANDING } from "../lib/landing";
+import { Icon, Logo } from "../ui/parts/base";
+
+export function Landing({ lang, known }: { lang: Locale; known: boolean }) {
+  const w = LANDING[lang];
+  const enter = known ? { href: "/ui/", text: w.boards } : { href: "/login", text: w.signIn };
+  const sides = [{ name: w.sides.doing, rows: w.sides.doingRows, doing: true }, { name: w.sides.following, rows: w.sides.followingRows, doing: false }];
+  return (
+    <>
+      <header className="top">
+        <a href="/" className="logo"><Logo className="text-[1.7rem]" /></a>
+        <nav>
+          <a className="lang" href={`/?lang=${w.otherLang}`} hrefLang={w.otherLang} lang={w.otherLang} aria-label={w.other}><span className="full">{w.other}</span><span className="short">{w.otherLang.toUpperCase()}</span></a>
+          <a href={enter.href} className="enter small">{enter.text}</a>
+        </nav>
+      </header>
+      <main>
+        <section className="story" data-story data-at="0" style={{ "--at": 0 } as CSSProperties}>
+          <div className="stage">
+            <div className="words">
+              {w.steps.map((step, index) => (
+                <div key={index} className="step" data-step={index}>
+                  {index === 0 ? <h1>{step.title}</h1> : <h2>{step.title}</h2>}
+                  <p>{step.text}</p>
+                  {index === 0 && <a href={enter.href} className="enter" data-enter>{enter.text}</a>}
+                </div>
+              ))}
+            </div>
+            <figure className="board">
+              <figcaption>{w.sample}</figcaption>
+              <div className="window"><div className="track">
+                {w.columns.map((name, index) => (
+                  <section key={index} className="column" data-column={index} aria-label={name}>
+                    <h3>{index === 3 && <Icon of={Check} size={16} />}{name}</h3>
+                    <div className="slot" />
+                    {w.cards[index]!.map(([title, label, hue]) => (
+                      <div key={title} className="card"><div>{label && <span className="label" data-hue={hue}>{label}</span>}<span className="row"><span className="ring" /><span>{title}</span></span></div></div>
+                    ))}
+                  </section>
+                ))}
+                <article className="job">
+                  <span className="row"><span className="ring"><Icon of={Check} size={14} /></span><span><strong>{w.job}</strong><span className="place">{w.place}</span></span></span>
+                  <span className="facts"><Icon of={ListChecks} size={15} /><span data-done>{w.steps[0].done}</span><Icon of={AlignLeft} size={15} /><span className="who">MK</span></span>
+                  <p className="last" aria-live="off">{w.steps.map((step, index) => <span key={index} data-line={index} data-done-text={step.done}>{step.state} · {step.when}</span>)}</p>
+                </article>
+              </div></div>
+            </figure>
+          </div>
+        </section>
+
+        <section className="sides">
+          <div className="lead"><h2>{w.sides.title}</h2><p>{w.sides.text}</p></div>
+          <div className="pair">
+            {sides.map((side) => (
+              <div key={side.name} className="queue">
+                <h3>{side.name}</h3>
+                <ul>{side.rows.map(([group, title, detail], index) => (
+                  <li key={title}>{(index === 0 || side.rows[index - 1]![0] !== group) && <p className={!side.doing && index === 0 ? "group late" : "group"}>{group}</p>}
+                    <div className="line"><span className="ring" /><span className="what"><strong>{title}</strong><span>{detail}</span></span>
+                      {side.doing && index < 2 && <span className="acts"><Icon of={Phone} size={18} /><Icon of={MapPin} size={18} /></span>}{(!side.doing || index === 2) && <span className="acts"><Icon of={ArrowRightLeft} size={18} /></span>}</div></li>
+                ))}</ul>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="ask">
+          <h2>{w.ask.title}</h2>
+          <div className="talk">
+            <p className="question">{w.ask.question}</p>
+            <div className="answer"><img src="/mark.png" alt="Panok" width="64" height="64" loading="lazy" /><p>{w.ask.answer} <span className="cite">{w.ask.link}</span></p></div>
+          </div>
+          <p className="note">{w.ask.text}</p>
+        </section>
+
+        <section className="end">
+          <img src="/icon-512.png" alt="" width="512" height="512" loading="lazy" />
+          <div><h2>{w.end.title}</h2><p>{w.end.text}</p><a href={enter.href} className="enter">{enter.text}</a></div>
+        </section>
+      </main>
+      <footer>panok.ewaverim.com</footer>
+    </>
+  );
+}

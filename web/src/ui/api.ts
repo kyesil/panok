@@ -1,0 +1,52 @@
+import type { listCards, getCard, home, listActivity } from "../server/services/cards";
+import type { bootstrap, listInvites, listWorkspaces } from "../server/services/workspaces";
+
+/** What a value looks like after a trip through JSON. */
+type Json<T> = T extends Date ? string : T extends (infer U)[] ? Json<U>[] : T extends object ? { [K in keyof T]: Json<T[K]> } : T;
+type Result<F extends (...args: any[]) => Promise<any>> = Json<Awaited<ReturnType<F>>>;
+
+export type Card = Result<typeof listCards>["cards"][number];
+export type CardList = Result<typeof listCards>;
+export type CardDetail = Result<typeof getCard>;
+export type Home = Result<typeof home>;
+export type Activity = Result<typeof listActivity>[number];
+export type Workspace = Result<typeof bootstrap>;
+export type Board = Workspace["boards"][number];
+export type Column = Board["columns"][number];
+export type Member = Workspace["members"][number];
+export type Label = Workspace["labels"][number];
+export type Organization = Workspace["organizations"][number];
+export type Contact = Workspace["contacts"][number];
+export type Invite = Result<typeof listInvites>[number];
+export type Prefs = Record<string, string | number | boolean | null | string[]>;
+export type Me = {
+  user: { id: string; email: string; name: string; isAdmin: boolean; prefs: Prefs; lastWorkspaceId: string | null };
+  workspaces: Result<typeof listWorkspaces>;
+  server: { url: string; maxUploadBytes: number; mail: boolean; push: boolean };
+};
+export type Notification = {
+  id: string; type: string; data: Record<string, any>; readAt: string | null; createdAt: string; workspaceId: string; boardId: string; cardId: string;
+  actorId: string | null; actor: string | null; cardTitle: string; cardNumber: number; boardName: string; workspaceName: string;
+};
+export type ApiKey = {
+  id: string; name: string; prefix: string; scope: "read" | "write"; contacts: boolean; workspaceId: string;
+  expiresAt: string | null; lastUsedAt: string | null; createdAt: string;
+};
+
+export class ApiError extends Error {
+  constructor(readonly code: string, readonly status: number, message: string, readonly details?: any) { super(message); }
+}
+
+export async function api<T = any>(method: string, path: string, body?: unknown): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`/api${path}`, {
+      method, credentials: "same-origin",
+      ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+    });
+  } catch { throw new ApiError("offline", 0, "offline"); }
+  const data = await response.json().catch(() => null);
+  if (!response.ok) throw new ApiError(data?.error?.code ?? "server_error", response.status, data?.error?.message ?? response.statusText, data?.error?.details);
+  return data as T;
+}
+export const get = <T,>(path: string) => api<T>("GET", path);

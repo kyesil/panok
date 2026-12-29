@@ -1,0 +1,35 @@
+# Panok's own PostgreSQL, next to the app of Dokap's "web-app" template. Only the app reaches it: it is on the
+# instance's private network and publishes no port.
+services:
+  app:
+    environment:
+      PGURL: postgres://panok:${DB_PASSWORD}@panok-db:5432/panok
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - default
+
+  db:
+    image: postgres:18-alpine
+    container_name: ${DOKAP_NAME}-db
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Istanbul
+      POSTGRES_USER: panok
+      POSTGRES_DB: panok
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - db:/var/lib/postgresql
+    shm_size: 128m
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "panok", "-d", "panok"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+    stop_grace_period: 30s
+
+volumes:
+  db:

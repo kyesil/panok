@@ -1,0 +1,10 @@
+analyzer:
+  exclude:
+    - build/**
+    - android/**
+    - ios/**
+include: package:flutter_lints/flutter.yaml
+linter:
+  rules:
+    # Short single-line branches read better on one line here.
+    curly_braces_in_flow_control_structures: false

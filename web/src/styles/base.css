@@ -1,0 +1,70 @@
+@import "@fontsource-variable/mona-sans/wdth.css";
+@import "tailwindcss";
+@plugin "daisyui" { themes: false; logs: false; exclude: rootscrollgutter; }
+@plugin "daisyui/theme" {
+  name: "panok"; default: true; prefersdark: false; color-scheme: light;
+  --color-base-100: oklch(1 0 0); --color-base-200: oklch(.975 .004 155); --color-base-300: oklch(.9 .009 155); --color-base-content: oklch(.225 .016 155);
+  --color-primary: oklch(.425 .085 155); --color-primary-content: oklch(1 0 0);
+  --color-secondary: oklch(.46 .05 190); --color-secondary-content: oklch(1 0 0);
+  --color-accent: oklch(.92 .15 125); --color-accent-content: oklch(.25 .05 155);
+  --color-neutral: oklch(.29 .022 155); --color-neutral-content: oklch(.97 .004 155);
+  --color-info: oklch(.46 .11 250); --color-info-content: oklch(1 0 0);
+  --color-success: oklch(.45 .095 145); --color-success-content: oklch(1 0 0);
+  --color-warning: oklch(.45 .09 65); --color-warning-content: oklch(1 0 0);
+  --color-error: oklch(.49 .16 27); --color-error-content: oklch(1 0 0);
+  --radius-selector: .375rem; --radius-field: .375rem; --radius-box: .625rem; --size-selector: .25rem; --size-field: .25rem; --border: 1px; --depth: 0; --noise: 0;
+}
+@plugin "daisyui/theme" {
+  name: "panok-dark"; default: false; prefersdark: true; color-scheme: dark;
+  --color-base-100: oklch(.27 .013 155); --color-base-200: oklch(.185 .01 155); --color-base-300: oklch(.335 .015 155); --color-base-content: oklch(.95 .006 155);
+  --color-primary: oklch(.8 .125 155); --color-primary-content: oklch(.18 .03 155);
+  --color-secondary: oklch(.78 .06 190); --color-secondary-content: oklch(.18 .02 190);
+  --color-accent: oklch(.9 .16 125); --color-accent-content: oklch(.2 .04 155);
+  --color-neutral: oklch(.9 .01 155); --color-neutral-content: oklch(.2 .012 155);
+  --color-info: oklch(.79 .105 250); --color-info-content: oklch(.18 .03 250);
+  --color-success: oklch(.79 .135 145); --color-success-content: oklch(.18 .03 145);
+  --color-warning: oklch(.83 .13 80); --color-warning-content: oklch(.2 .04 80);
+  --color-error: oklch(.78 .125 27); --color-error-content: oklch(.18 .04 27);
+  --radius-selector: .375rem; --radius-field: .375rem; --radius-box: .625rem; --size-selector: .25rem; --size-field: .25rem; --border: 1px; --depth: 0; --noise: 0;
+}
+@custom-variant dark (&:where([data-theme=panok-dark], [data-theme=panok-dark] *));
+
+@theme {
+  --font-sans: "Mona Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --shadow-card: 0 1px 2px oklch(.2 .02 155 / .1), 0 1px 1px oklch(.2 .02 155 / .05);
+  --shadow-float: 0 12px 32px -8px oklch(.15 .02 155 / .28), 0 2px 6px oklch(.15 .02 155 / .1);
+  --ease-out: cubic-bezier(.2, .8, .2, 1);
+}
+
+[data-theme=panok] { --muted: oklch(.455 .022 155); --line: oklch(.89 .009 155); --tint-l: .94; --tint-c: .028; --ink-l: .4; --ink-c: .06; --dot-l: .62; --dot-c: .1; }
+[data-theme=panok-dark] { --muted: oklch(.735 .016 155); --line: oklch(.34 .015 155); --tint-l: .3; --tint-c: .032; --ink-l: .86; --ink-c: .05; --dot-l: .72; --dot-c: .09; }
+
+/* Eight soft hues, shared by boards, labels and people. */
+[data-hue] {
+  --tint: oklch(var(--tint-l) var(--tint-c) var(--hue));
+  --tint-ink: oklch(var(--ink-l) var(--ink-c) var(--hue));
+  --tint-dot: oklch(var(--dot-l) var(--dot-c) var(--hue));
+}
+[data-hue=sage] { --hue: 155 } [data-hue=lagoon] { --hue: 190 } [data-hue=sky] { --hue: 235 } [data-hue=slate] { --hue: 275 }
+[data-hue=rose] { --hue: 350 } [data-hue=apricot] { --hue: 55 } [data-hue=sand] { --hue: 92 } [data-hue=olive] { --hue: 115 }
+
+@utility tint { background-color: var(--tint); color: var(--tint-ink); }
+@utility tint-ground { background-color: var(--tint); }
+@utility tint-dot { background-color: var(--tint-dot); }
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; scrollbar-color: color-mix(in oklab, var(--muted) 45%, transparent) transparent; }
+  body { background: var(--color-base-200); color: var(--color-base-content); font-family: var(--font-sans); line-height: 1.45; -webkit-font-smoothing: antialiased; }
+  h1, h2, h3 { text-wrap: balance; }
+  ::selection { background: color-mix(in oklab, var(--color-primary) 26%, transparent); }
+  input, textarea { caret-color: var(--color-primary); }
+  ::placeholder { color: var(--muted); opacity: 1; }
+  :focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+  button, [role=button], summary, label:has(input), select { cursor: pointer; }
+  dialog { color: inherit; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}
