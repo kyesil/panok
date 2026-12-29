@@ -70,6 +70,21 @@ export async function setPassword(actor: Actor, id: string, password: string) {
   });
 }
 
+/** For whoever runs the server: hands the administrator's account, with all that is in it, a new address and password. Says whether there was one. */
+export async function renameAdmin(before: string, next: { email: string; name: string; password: string }) {
+  const passwordHash = await hashPassword(next.password);
+  return db.transaction(async (tx) => {
+    const [user] = await tx.update(t.users).set({ email: normalizeEmail(next.email), name: next.name, passwordHash })
+      .where(and(eq(t.users.email, normalizeEmail(before)), eq(t.users.isAdmin, true))).returning({ id: t.users.id });
+    if (!user) return false;
+    await tx.delete(t.passwordResets).where(eq(t.passwordResets.userId, user.id));
+    await tx.delete(t.sessions).where(eq(t.sessions.userId, user.id));
+    await record(tx, "account.updated", { subjectId: user.id });
+    await record(tx, "password.set", { subjectId: user.id });
+    return true;
+  });
+}
+
 export const updatePerson = (actor: Actor, id: string, patch: { name?: string; email?: string; isAdmin?: boolean; disabled?: boolean }) => change(actor, id, async (tx, target) => {
   const note = (type: Parameters<typeof record>[1]) => record(tx, type, { actorId: actor.userId, subjectId: id });
   const email = patch.email === undefined ? target.email : normalizeEmail(patch.email), name = patch.name ?? target.name;

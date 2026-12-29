@@ -20,6 +20,8 @@ export const env = {
   get operatorEmail() { return read("OPERATOR_EMAIL"); },
   get allowSignup() { return read("ALLOW_SIGNUP") === "true"; },
   get adminEmail() { return read("ADMIN_EMAIL").toLowerCase(); },
+  /** The address the administrator had so far, when ADMIN_EMAIL is a new one for the same account. */
+  get adminEmailBefore() { return read("ADMIN_EMAIL_BEFORE").toLowerCase(); },
   get adminPassword() { return read("ADMIN_PASSWORD"); },
   get adminName() { return read("ADMIN_NAME", "Admin"); },
   get testEmail() { return read("TEST_EMAIL").toLowerCase(); },

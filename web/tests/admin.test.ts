@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { db, t } from "../src/server/db";
 import { fault } from "../src/server/faults";
+import { renameAdmin } from "../src/server/services/admin";
 import { board, call, join, person, type Person } from "./helpers";
 
 let boss: Person, owner: Person, ayse: Person, mert: Person;
@@ -20,6 +21,17 @@ const inbox = async (who: Person) => (await who.go("GET", "/me/notifications")).
 const newCard = async () => (await owner.at("POST", "/cards", { columnId, title: "Saha ölçümü", assigneeIds: [ayse.id, mert.id] })).data.id as string;
 
 describe("administration", () => {
+  it("hands an administrator's account a new address and password, with everything in it", async () => {
+    const [old, plain] = [await person("Eski"), await person("Duz")], next = { email: `Yeni-${old.email}`, name: "Admin", password: "bambaska-parola" };
+    expect(await renameAdmin(old.email, next)).toBe(false);
+    await db.update(t.users).set({ isAdmin: true }).where(eq(t.users.id, old.id));
+    expect(await renameAdmin(old.email, next)).toBe(true);
+    expect((await old.go("GET", "/me")).status).toBe(401);
+    expect((await login(old.email, "correct horse")).status).toBe(401);
+    const { data } = await login(next.email, next.password), me = (await call(data.token, "GET", "/me")).data;
+    expect([me.user.id, me.user.name, me.workspaces.map((w: { id: string }) => w.id)]).toEqual([old.id, "Admin", [old.ws]]);
+    await expect(renameAdmin(next.email, { ...next, email: plain.email })).rejects.toThrow();
+  });
   it("is closed to everyone else and to API keys", async () => {
     for (const path of ["/people", "/reports", "/stats", "/events", "/faults"]) expect((await owner.go("GET", `/admin${path}`)).status).toBe(403);
     expect((await call(null, "GET", "/admin/people")).status).toBe(401);

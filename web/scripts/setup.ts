@@ -3,6 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { closeDb, db, t } from "../src/server/db";
 import { env } from "../src/server/env";
+import { renameAdmin } from "../src/server/services/admin";
 import { createUser } from "../src/server/services/auth";
 
 await migrate(db, { migrationsFolder: "./drizzle" });
@@ -14,8 +15,11 @@ if (env.adminEmail && env.adminPassword) {
   if (existing) console.log(`Administrator ${env.adminEmail} already exists; left unchanged.`);
   else {
     if (env.adminPassword.length < 8) throw new Error("ADMIN_PASSWORD must have at least 8 characters.");
-    await db.transaction((tx) => createUser(tx, { email: env.adminEmail, name: env.adminName, password: env.adminPassword, isAdmin: true, locale: "tr" }));
-    console.log(`Administrator ${env.adminEmail} created.`);
+    if (env.adminEmailBefore && await renameAdmin(env.adminEmailBefore, { email: env.adminEmail, name: env.adminName, password: env.adminPassword })) console.log("The administrator has a new address and password.");
+    else {
+      await db.transaction((tx) => createUser(tx, { email: env.adminEmail, name: env.adminName, password: env.adminPassword, isAdmin: true, locale: "tr" }));
+      console.log("Administrator created.");
+    }
   }
 } else if (!count) console.warn("No accounts yet. Set ADMIN_EMAIL and ADMIN_PASSWORD, then run this again.");
 
