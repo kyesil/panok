@@ -131,7 +131,8 @@ class Bones extends StatelessWidget {
   const Bones({super.key, this.rows = 6});
   final int rows;
   @override
-  Widget build(BuildContext context) => Semantics(label: t('loading'), child: Padding(
+  Widget build(BuildContext context) => Semantics(label: t('loading'), // Cut off where the screen ends, on a low one too.
+    child: SingleChildScrollView(physics: const NeverScrollableScrollPhysics(),
     padding: const EdgeInsets.all(16),
     child: Column(children: [for (var i = 0; i < rows; i++) Container(height: 68, margin: const EdgeInsets.only(bottom: 8), decoration: BoxDecoration(color: context.colors.onSurface.withValues(alpha: .06), borderRadius: BorderRadius.circular(10)))]),
   ));

@@ -27,3 +27,6 @@ GoogleService-Info.plist
 
 # Internal reviews
 /docs/reviews/
+
+# Drawn by mobile/test/store_test.dart
+store/shots/
