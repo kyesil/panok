@@ -95,7 +95,7 @@ class Session extends ChangeNotifier {
   DateTime? _seenUntil;
 
   Resource resource(String path) => _resources.putIfAbsent(path, () {
-    final keep = path == '/me' || path.startsWith('/me/notifications') || RegExp(r'^/w/[^/]+(/home|/cards/[^/?]+|/cards\?.*limit=1000.*)?$').hasMatch(path);
+    final keep = path == '/me' || path.startsWith('/me/notifications') || RegExp(r'^/w/[^/]+(/home|/activity\?of=.*|/cards/[^/?]+|/cards\?.*limit=1000.*)?$').hasMatch(path);
     return Resource(this, path, keep)..addListener(() => _changed(path));
   });
 

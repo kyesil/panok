@@ -1,4 +1,7 @@
 import type { listCards, getCard, home, listActivity } from "../server/services/cards";
+import type { listFaults, listPeople, listReports, readStats } from "../server/services/admin";
+import type { readServerAi } from "../server/ai/assistant";
+import type { listSessions } from "../server/services/auth";
 import type { bootstrap, listInvites, listWorkspaces } from "../server/services/workspaces";
 
 /** What a value looks like after a trip through JSON. */
@@ -22,12 +25,20 @@ export type Prefs = Record<string, string | number | boolean | null | string[]>;
 export type Me = {
   user: { id: string; email: string; name: string; isAdmin: boolean; prefs: Prefs; lastWorkspaceId: string | null };
   workspaces: Result<typeof listWorkspaces>;
+  blocked: { id: string; name: string }[]; openReports: number;
   server: { url: string; maxUploadBytes: number; mail: boolean; push: boolean };
 };
 export type Notification = {
   id: string; type: string; data: Record<string, any>; readAt: string | null; createdAt: string; workspaceId: string; boardId: string; cardId: string;
   actorId: string | null; actor: string | null; cardTitle: string; cardNumber: number; boardName: string; workspaceName: string;
 };
+export type Person = Result<typeof listPeople>[number];
+export type Report = Result<typeof listReports>[number];
+export type Stats = Result<typeof readStats>;
+export type AdminEvent = { id: number; type: string; createdAt: string; actorId: string | null; actor: string | null; workspace: string | null; subjectId?: string | null; subject?: string | null; via?: string };
+export type Fault = Result<typeof listFaults>[number];
+export type ServerAi = Result<typeof readServerAi>;
+export type Sessions = { items: Result<typeof listSessions>; mobileDays: number | null };
 export type ApiKey = {
   id: string; name: string; prefix: string; scope: "read" | "write"; contacts: boolean; workspaceId: string;
   expiresAt: string | null; lastUsedAt: string | null; createdAt: string;

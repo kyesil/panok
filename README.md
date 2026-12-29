@@ -14,6 +14,7 @@ Live at [panok.ewaverim.com](https://panok.ewaverim.com). Accounts are by invita
 - Workspaces with roles, invitations and per-workspace API keys
 - Questions about the work, answered in the app (Claude, OpenAI or Hugging Face key) or from any MCP client
 - Android and iOS app that can be signed in to several servers at once
+- Administration for whoever runs the server: accounts and passwords, reports and blocks, statistics, recent events and errors
 
 ## Repository
 
@@ -82,7 +83,7 @@ Dokap takes a backup, switches to the new version, and returns to the old one if
 
 ## AI
 
-- **In the app:** add a Claude, OpenAI or Hugging Face key under Settings › AI. Then use "Ask Panok" or mention `@Panok` in a comment. Answers only read data.
+- **In the app:** add a Claude, OpenAI or Hugging Face key. An administrator adds one for every workspace under Administration › AI, where the rules the assistant keeps to are also edited; a workspace admin can add a separate key under Settings › AI. Then use "Ask Panok" or mention `@Panok` in a comment. Answers only read data.
 - **From outside (MCP):** create a `pnk_…` key under Settings › API and MCP.
 
 ```sh

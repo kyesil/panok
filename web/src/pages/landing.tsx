@@ -6,6 +6,17 @@ import { PRIVACY } from "../lib/privacy";
 import { env } from "../server/env";
 import { Icon, Logo } from "../ui/parts/base";
 
+/** The stores' own artwork, in the page's language. Apple asks to stand first. */
+const STORES = [
+  { store: "apple", href: "https://apps.apple.com/app/id6853433162", file: "app-store", type: "svg", sizes: { tr: [151, 40], en: [120, 40] } },
+  { store: "google", href: "https://play.google.com/store/apps/details?id=dev.yesil.panok", file: "google-play", type: "png", sizes: { tr: [646, 192], en: [564, 168] } },
+] as const;
+const Stores = ({ lang }: { lang: Locale }) => (
+  <div className="stores">{STORES.map(({ store, href, file, type, sizes }) => (
+    <a key={store} href={href}><img src={`/badges/${file}-${lang}.${type}`} alt={LANDING[lang].stores[store]} width={sizes[lang][0]} height={sizes[lang][1]} /></a>
+  ))}</div>
+);
+
 export function Landing({ lang, known }: { lang: Locale; known: boolean }) {
   const w = LANDING[lang];
   const enter = known ? { href: "/ui/", text: w.boards } : { href: "/login", text: w.signIn };
@@ -27,7 +38,7 @@ export function Landing({ lang, known }: { lang: Locale; known: boolean }) {
                 <div key={index} className="step" data-step={index}>
                   {index === 0 ? <h1>{step.title}</h1> : <h2>{step.title}</h2>}
                   <p>{step.text}</p>
-                  {index === 0 && <a href={enter.href} className="enter" data-enter>{enter.text}</a>}
+                  {index === 0 && <div className="ways" data-enter><a href={enter.href} className="enter">{enter.text}</a><Stores lang={lang} /></div>}
                 </div>
               ))}
             </div>
@@ -80,10 +91,10 @@ export function Landing({ lang, known }: { lang: Locale; known: boolean }) {
 
         <section className="end">
           <img src="/icon-512.png" alt="" width="512" height="512" loading="lazy" />
-          <div><h2>{w.end.title}</h2><p>{w.end.text}</p><a href={enter.href} className="enter">{enter.text}</a></div>
+          <div><h2>{w.end.title}</h2><p>{w.end.text}</p><div className="ways"><a href={enter.href} className="enter">{enter.text}</a><Stores lang={lang} /></div></div>
         </section>
       </main>
-      <footer><span>{new URL(env.appUrl).host}</span><a href="/privacy">{PRIVACY[lang].title}</a></footer>
+      <footer><span>{new URL(env.appUrl).host}</span><a href="/privacy">{PRIVACY[lang].title}</a><small>{w.stores.marks}</small></footer>
     </>
   );
 }

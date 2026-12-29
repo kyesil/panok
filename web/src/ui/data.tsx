@@ -143,7 +143,7 @@ export function useNow() {
 }
 
 /* ---- reading --------------------------------------------------------------- */
-export type Filter = { q?: string; who?: string[]; label?: string[]; org?: string[]; due?: string; status?: string; sort?: string; boardIds?: string[]; archived?: boolean; limit?: number; dueFrom?: string; dueTo?: string };
+export type Filter = { q?: string; who?: string[]; label?: string[]; org?: string[]; due?: string; involved?: string; status?: string; sort?: string; boardIds?: string[]; archived?: boolean; limit?: number; dueFrom?: string; dueTo?: string };
 function toQuery(filter: Filter) {
   const params = new URLSearchParams();
   const set = (key: string, value: string | string[] | number | boolean | undefined) => {
@@ -151,7 +151,7 @@ function toQuery(filter: Filter) {
     if (text !== undefined && text !== "" && text !== false) params.set(key, String(text));
   };
   set("q", filter.q?.trim()); set("assigneeIds", filter.who); set("labelIds", filter.label); set("organizationIds", filter.org); set("due", filter.due);
-  set("status", filter.status); set("sort", filter.sort); set("boardIds", filter.boardIds); set("archived", filter.archived); set("limit", filter.limit);
+  set("involvedId", filter.involved); set("status", filter.status); set("sort", filter.sort); set("boardIds", filter.boardIds); set("archived", filter.archived); set("limit", filter.limit);
   set("dueFrom", filter.dueFrom); set("dueTo", filter.dueTo);
   return params.toString();
 }
@@ -171,6 +171,15 @@ export function useHome() {
 export function useActivity(boardId?: string) {
   const { id } = useWs();
   return useQuery({ queryKey: ["activity", id, boardId], queryFn: () => get<Activity[]>(`/w/${id}/activity?limit=40${boardId ? `&boardId=${boardId}` : ""}`) });
+}
+/** What someone did, or what others did on the cards they follow, back to the beginning. */
+export function useMyActivity(of: "mine" | "followed") {
+  const { id } = useWs();
+  return useInfiniteQuery({
+    queryKey: ["activity", id, "of", of], initialPageParam: 0,
+    queryFn: ({ pageParam }) => get<Activity[]>(`/w/${id}/activity?of=${of}&limit=40${pageParam ? `&before=${pageParam}` : ""}`),
+    getNextPageParam: (page) => (page.length === 40 ? page.at(-1)!.id : undefined),
+  });
 }
 export const useNotifications = () => useQuery({ queryKey: ["notifications"], queryFn: () => get<{ items: Notification[]; unread: number }>("/me/notifications"), refetchInterval: 30_000 });
 /** The inbox itself: every page, and with `unread` exactly what the badge counts. Its key starts like the one above, so both refresh together. */

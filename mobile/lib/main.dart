@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'core/dates.dart';
+import 'core/device.dart';
 import 'core/i18n.dart';
 import 'core/push.dart';
 import 'core/session.dart';
@@ -44,6 +45,7 @@ class _PanokAppState extends State<PanokApp> with WidgetsBindingObserver {
     unawaited(_begin());
   }
   Future<void> _begin() async {
+    await introduceDevice();
     await accounts.load();
     _links = AppLinks().uriLinkStream.listen(_link);
     await Push.start((data) => _want((server: data['server'], user: data['userId'], workspace: '${data['workspaceId']}', card: '${data['cardId']}')));

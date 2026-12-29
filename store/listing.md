@@ -85,7 +85,9 @@ Hesaplar davetle açılır. Ekibinizin yöneticisi sizi davet eder. Panok açık
 ### Release notes
 
 ```text
-İlk sürüm.
+• Yeni uygulama simgesi
+• Yorum, dosya ve kişileri yöneticiye bildirme
+• Bir kişinin yorumlarını ve bildirimlerini gizleme
 ```
 
 ## English
@@ -152,7 +154,9 @@ Accounts are by invitation from an admin on your team. Panok is open source (GPL
 ### Release notes
 
 ```text
-First version.
+• New app icon
+• Report a comment, file or person to your administrator
+• Hide someone's comments and notifications
 ```
 
 ## Review notes (App Store, and "App access" on Play)
@@ -203,4 +207,4 @@ Collected only when someone signs in. Nothing is shared with third parties for t
 | Copyright | 2026 Solid Electron Kontrol Teknolojileri San. Tic. A.Ş. |
 | Devices | iPhone and iPad. Wide screens show the menu on the left, more board columns and two-column pages |
 | Pictures | iPhone: 1206 × 2622 (medium display), used for every iPhone size. iPad: 2064 × 2752 (13-inch), used for every iPad size |
-| Release | Manual, after approval |
+| Release | Automatic, after approval |

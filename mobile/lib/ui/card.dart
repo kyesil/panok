@@ -17,6 +17,7 @@ import '../core/theme.dart';
 import 'common.dart';
 import 'home.dart';
 import 'pickers.dart';
+import 'safety.dart';
 import 'text.dart';
 
 class CardScreen extends StatefulWidget {
@@ -104,17 +105,21 @@ class _CardScreenState extends State<CardScreen> {
 
   Widget _comment(BuildContext context, CardData card, Json comment) {
     final mine = comment['authorId'] == session.userId && comment['isAi'] != true, name = comment['isAi'] == true ? 'Panok' : '${comment['author'] ?? '?'}';
-    return InkWell(
-      onLongPress: mine || ws.canManage ? () => sheet<void>(context, title: name, builder: (inner) => Column(children: [
+    final Someone? other = mine || comment['isAi'] == true || comment['authorId'] == null ? null : (id: comment['authorId'], name: name);
+    final menu = !mine && !ws.canManage && onPhone ? null : () => unawaited(sheet<void>(context, title: name, builder: (inner) => Column(children: [
         if (mine) ListTile(leading: const Icon(LucideIcons.pencil, size: 20), title: Text(t('edit')), onTap: () { Navigator.pop(inner); sheet<void>(context, title: t('edit'), builder: (last) => Padding(padding: const EdgeInsets.all(12), child: Composer(start: comment['body'], autofocus: true, onSend: (body) async { final ok = await send('PATCH', '/cards/${card.id}/comments/${comment['id']}', {'body': body}) != null; if (ok && last.mounted) Navigator.pop(last); return ok; }))); }),
-        ListTile(leading: const Icon(LucideIcons.trash2, size: 20), title: Text(t('delete')), onTap: () async { Navigator.pop(inner); if (await confirm(context, title: t('delete'), text: t('deleteCommentAsk'), action: t('delete'))) await send('DELETE', '/cards/${card.id}/comments/${comment['id']}'); }),
-      ])) : null,
-      child: Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 4), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (mine || ws.canManage) ListTile(leading: const Icon(LucideIcons.trash2, size: 20), title: Text(t('delete')), onTap: () async { Navigator.pop(inner); if (await confirm(context, title: t('delete'), text: t('deleteCommentAsk'), action: t('delete'))) await send('DELETE', '/cards/${card.id}/comments/${comment['id']}'); }),
+        if (!mine && !onPhone) ...safetyActions(context, inner, kind: 'comment', targetId: comment['id'], person: other),
+      ])));
+    return InkWell(
+      onLongPress: menu,
+      child: Padding(padding: EdgeInsets.fromLTRB(16, 12, menu == null ? 16 : 2, 4), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Avatar(id: comment['isAi'] == true ? null : comment['authorId'] ?? 'x', name: name, size: 30), const SizedBox(width: 10),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [Text(name, style: context.type.titleSmall), Text('${ago(parseDate(comment['createdAt']))}${comment['editedAt'] == null ? '' : ' · ${t('edited')}'}', style: context.type.bodySmall)]),
           const SizedBox(height: 2), RichBody(comment['body']),
         ])),
+        if (menu != null) IconButton(tooltip: '${t('more')}: $name', icon: Icon(LucideIcons.ellipsis, size: 18, color: context.shades.muted), onPressed: menu),
       ])),
     );
   }
@@ -130,9 +135,18 @@ class _CardScreenState extends State<CardScreen> {
           ? Image(image: ResizeImage(session.api.picture('$_path/files/${file['id']}'), width: 132), fit: BoxFit.cover, errorBuilder: (_, _, _) => const Icon(LucideIcons.image), excludeFromSemantics: true)
           : ColoredBox(color: context.colors.onSurface.withValues(alpha: .06), child: Icon(file['mime'] == 'application/pdf' ? LucideIcons.fileText : LucideIcons.file, size: 20)))),
         title: Text(file['name'], maxLines: 1, overflow: TextOverflow.ellipsis), subtitle: Text('${fileSize(file['size'])} · ${ago(parseDate(file['createdAt']))}'),
-        trailing: IconButton(tooltip: '${t('delete')}: ${file['name']}', icon: Icon(LucideIcons.trash2, size: 18, color: context.shades.muted), onPressed: () async { if (await confirm(context, title: file['name'], text: t('deleteFileAsk'), action: t('delete'))) await send('DELETE', '/cards/${card.id}/files/${file['id']}'); }),
+        trailing: onPhone || file['uploaderId'] == session.userId
+          ? IconButton(tooltip: '${t('delete')}: ${file['name']}', icon: Icon(LucideIcons.trash2, size: 18, color: context.shades.muted), onPressed: () => _removeFile(context, card, file))
+          : IconButton(tooltip: '${t('more')}: ${file['name']}', icon: Icon(LucideIcons.ellipsis, size: 18, color: context.shades.muted), onPressed: () => sheet<void>(context, title: file['name'], builder: (inner) => Column(children: [
+              ListTile(leading: const Icon(LucideIcons.trash2, size: 20), title: Text(t('delete')), onTap: () { Navigator.pop(inner); unawaited(_removeFile(context, card, file)); }),
+              ...safetyActions(context, inner, kind: 'file', targetId: file['id'], person: ws.members.where((member) => member.id == file['uploaderId']).map((member) => (id: member.id, name: member.name)).firstOrNull),
+            ]))),
       ),
     ]));
+  }
+
+  Future<void> _removeFile(BuildContext context, CardData card, Json file) async {
+    if (await confirm(context, title: file['name'], text: t('deleteFileAsk'), action: t('delete'))) await send('DELETE', '/cards/${card.id}/files/${file['id']}');
   }
 
   Future<void> _open(CardData card, Json file) async {

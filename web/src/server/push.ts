@@ -2,6 +2,7 @@ import { createSign } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { db, t } from "./db";
 import { env } from "./env";
+import { fault } from "./faults";
 
 type ServiceAccount = { project_id: string; client_email: string; private_key: string };
 export type PushMessage = { title: string; body: string; data: Record<string, string> };
@@ -56,7 +57,7 @@ export async function pushToUser(userId: string, write: (deviceLocale: string) =
       await db.delete(t.devices).where(eq(t.devices.token, device.token));
       return true;
     }
-    console.error(`[push] ${response.status} ${error.slice(0, 200)}`);
+    fault("push", new Error(`FCM ${response.status}: ${error.slice(0, 200)}`));
     return false;
   }));
   if (!results.some(Boolean)) throw new Error("FCM rejected every device");

@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import pages, { missing } from "../pages";
 import api from "./api";
+import { fault } from "./faults";
 import { appleLinks, assetLinks } from "./links";
 
 /** The whole site: API, link proofs for the phones, and pages. Development, `pnpm start` and Vercel all serve this. */
@@ -10,5 +11,5 @@ app.get("/.well-known/assetlinks.json", () => assetLinks());
 app.get("/.well-known/apple-app-site-association", () => appleLinks());
 app.route("/", pages);
 app.notFound(missing);
-app.onError((error, c) => { console.error(`[page] ${c.req.method} ${c.req.path}`, error); return c.text("Something went wrong", 500); });
+app.onError((error, c) => { fault("page", error, `${c.req.method} ${c.req.path}`); return c.text("Something went wrong", 500); });
 export default app;

@@ -3,12 +3,13 @@ import { monitorForExternal } from "@atlaskit/pragmatic-drag-and-drop/adapter/mo
 import { containsFiles } from "@atlaskit/pragmatic-drag-and-drop/utils/contains-files";
 import { getFiles } from "@atlaskit/pragmatic-drag-and-drop/utils/get-files";
 import { combine } from "@atlaskit/pragmatic-drag-and-drop/utils/combine";
-import { Download, File as FileIcon, FileText, Paperclip, Trash2 } from "lucide";
+import { Download, File as FileIcon, FileText, Flag, Paperclip, Trash2 } from "lucide";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { ApiError, type CardDetail } from "../api";
 import { errorText, useLocale, useMe, useS, useSend, useWs } from "../data";
 import { Confirm, Icon, IconButton } from "../parts/base";
 import { ago, fileSize } from "../parts/dates";
+import { ReportDialog, type Reported } from "../parts/safety";
 import { toast } from "../parts/toast";
 
 export function useUploads(cardId: string) {
@@ -51,10 +52,12 @@ export function useFileDrop(ref: RefObject<HTMLElement | null>, onFiles: (files:
 export function Files({ card, busy, upload }: { card: CardDetail; busy: string[]; upload: (files: File[]) => void }) {
   const s = useS();
   const locale = useLocale();
-  const { id } = useWs();
+  const { id, member } = useWs();
+  const { user } = useMe();
   const send = useSend();
   const input = useRef<HTMLInputElement>(null);
   const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
+  const [reporting, setReporting] = useState<Reported | null>(null);
   const url = (file: string) => `/api/w/${id}/cards/${card.id}/files/${file}`;
   return (
     <section aria-label={s.files}>
@@ -70,10 +73,12 @@ export function Files({ card, busy, upload }: { card: CardDetail; busy: string[]
               <span className="min-w-0"><span className="block truncate text-sm font-medium">{file.name}</span><span className="text-xs text-muted">{fileSize(locale, file.size)} · {ago(locale, file.createdAt)}</span></span>
             </a>
             <a href={`${url(file.id)}?download=1`} className="btn btn-ghost btn-square btn-sm max-md:btn-md text-muted" aria-label={`${s.download}: ${file.name}`} title={s.download}><Icon of={Download} /></a>
+            {file.uploaderId !== user.id && <IconButton of={Flag} label={`${s.report}: ${file.name}`} onClick={() => { const person = member(file.uploaderId); setReporting({ kind: "file", targetId: file.id, person: person ? { id: person.id, name: person.name } : null }); }} />}
             <IconButton of={Trash2} label={`${s.delete}: ${file.name}`} onClick={() => setRemoving(file)} />
           </li>
         ))}
       </ul>
+      {reporting && <ReportDialog {...reporting} onClose={() => setReporting(null)} />}
       {removing && <Confirm title={s.delete} text={removing.name} action={s.delete} onClose={() => setRemoving(null)} onYes={() => send("DELETE", `/cards/${card.id}/files/${removing.id}`)} />}
     </section>
   );

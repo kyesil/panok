@@ -1,9 +1,10 @@
 import { useMemo } from "react";
-import { describeActivity, describeNotification } from "../../lib/describe";
+import { describeNotification } from "../../lib/describe";
 import { Link } from "wouter";
 import type { Card } from "../api";
-import { errorText, useHome, useLocale, useMe, useNotifications, useNow, useOpenCard, usePath, useS, useSetPrefs, useWs } from "../data";
-import { Avatar, Empty, Rows, Segmented } from "../parts/base";
+import { errorText, useHome, useLocale, useMe, useNotifications, useNow, usePath, useS, useSetPrefs } from "../data";
+import { ActivityRow } from "../parts/activity";
+import { Empty, Rows, Segmented } from "../parts/base";
 import { CardRow, CardRows } from "../parts/card";
 import { ago, dayDistance, isLate } from "../parts/dates";
 import { useOpenNotification } from "./inbox";
@@ -65,8 +66,6 @@ function Rail() {
   const path = usePath();
   const { data } = useHome();
   const { data: news } = useNotifications();
-  const { board } = useWs();
-  const { open } = useOpenCard();
   const openNotification = useOpenNotification();
   const unread = news?.items.filter((item) => !item.readAt).slice(0, 5) ?? [];
   return (
@@ -83,13 +82,7 @@ function Rail() {
       <section>
         <h2 className="mb-1 px-2 font-semibold">{s.recent}</h2>
         {data && !data.recent.length && <p className="px-2 py-1 text-sm text-muted">{s.noActivity}</p>}
-        <ul>{data?.recent.slice(0, 12).map((item) => (
-          <li key={item.id}><button type="button" className="flex w-full gap-2.5 rounded-field px-2 py-2 text-left text-sm hover:bg-base-content/[.05]" onClick={() => open(item.cardId)}>
-            {item.actorId ? <Avatar id={item.actorId} name={item.actor ?? "?"} size={24} /> : <img src="/mark.png" alt="" className="size-6 shrink-0" />}
-            <span className="min-w-0 flex-1"><span className="line-clamp-2"><span className="font-medium">{item.actor?.split(" ")[0] ?? "Panok"}</span> {item.type === "comment.added" ? `“${describeActivity(locale, item.type, item.data)}”` : describeActivity(locale, item.type, item.data)}</span>
-              <span className="flex items-center gap-1.5 text-xs text-muted"><span data-hue={board(item.boardId ?? "")?.color} className="tint-dot size-2 shrink-0 rounded-[3px]" /><span className="truncate">{item.cardTitle}</span><time dateTime={item.createdAt} className="shrink-0">{ago(locale, item.createdAt)}</time></span></span>
-          </button></li>
-        ))}</ul>
+        <ul>{data?.recent.slice(0, 12).map((item) => <ActivityRow key={item.id} item={item} />)}</ul>
       </section>
     </aside>
   );

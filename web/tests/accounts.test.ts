@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { DEFAULT_AI_RULES } from "../src/lib/ai-rules";
 import { closeDb, db, t } from "../src/server/db";
 import { call, join, person } from "./helpers";
 
@@ -87,5 +88,80 @@ describe("AI settings", () => {
     expect((await ayse.at("GET", "/ai")).data).toEqual({ provider: "openai", model: "m", keyHint: "1234" });
     const [row] = await db.select().from(t.aiSettings).where(eq(t.aiSettings.workspaceId, ayse.ws));
     expect(row.keySealed).not.toContain("secret");
+  });
+});
+
+// Kept in this file on purpose: the setting is one for the whole server, and the test above needs it to be off.
+describe("the assistant for the whole server", () => {
+  const ask = (who: Awaited<ReturnType<typeof person>>) => who.at("POST", "/ai/ask", { turns: [{ role: "user", content: "Ne durumda?" }] });
+  /** Stands in for the providers, and keeps what each was sent. */
+  const listen = () => {
+    const seen: { url: string; key: string | null; body: any }[] = [];
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input), headers = new Headers(init?.headers);
+      seen.push({ url, key: headers.get("authorization") ?? headers.get("x-api-key"), body: init?.body ? JSON.parse(String(init.body)) : null });
+      const answer = url.includes("/models") ? { object: "list", data: [{ id: "gpt-x", type: "model", object: "model" }], has_more: false }
+        : url.includes("anthropic") ? { id: "m", type: "message", role: "assistant", model: "m", stop_reason: "end_turn", stop_sequence: null, content: [{ type: "text", text: "Tamam." }], usage: { input_tokens: 1, output_tokens: 1 } }
+        : { id: "c", object: "chat.completion", created: 0, model: "m", choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: "Tamam." } }] };
+      return new Response(JSON.stringify(answer), { status: 200, headers: { "content-type": "application/json" } });
+    });
+    return seen;
+  };
+
+  it("takes keys and rules from an administrator, and serves every workspace without a key of its own", async () => {
+    const [boss, ayse] = [await person("Boss"), await person("Ayse")];
+    await db.update(t.users).set({ isAdmin: true }).where(eq(t.users.id, boss.id));
+    const seen = listen();
+    try {
+      for (const [method, path, body] of [["GET", "/ai"], ["PATCH", "/ai", { rules: "x" }], ["PUT", "/ai/keys", { provider: "openai", model: "m", apiKey: "sk-x-12345678" }], ["DELETE", "/ai/keys/openai"], ["POST", "/ai/models", { provider: "openai", apiKey: "sk-x-12345678" }]] as const) expect((await ayse.go(method, `/admin${path}`, body)).status).toBe(403);
+      expect((await boss.go("GET", "/admin/ai")).data).toEqual({ active: null, keys: [], rules: null });
+      expect((await boss.go("PATCH", "/admin/ai", { active: "openai" })).status).toBe(400);
+      expect((await boss.go("PUT", "/admin/ai/keys", { provider: "openai", model: "gpt-x" })).status).toBe(400);
+
+      // The first key is in use at once; a second one waits to be chosen.
+      expect((await boss.go("PUT", "/admin/ai/keys", { provider: "openai", model: "gpt-x", apiKey: "sk-server-openai-1111" })).status).toBe(200);
+      await boss.go("PUT", "/admin/ai/keys", { provider: "anthropic", model: "claude-opus-5-6", apiKey: "sk-server-claude-2222" });
+      const { data } = await boss.go("GET", "/admin/ai");
+      expect(data).toMatchObject({ active: "openai", keys: [{ provider: "anthropic", keyHint: "2222" }, { provider: "openai", model: "gpt-x", keyHint: "1111" }] });
+      expect(JSON.stringify(data)).not.toContain("sk-server");
+      expect(JSON.stringify(await db.select().from(t.serverAiKeys))).not.toContain("sk-server");
+
+      expect((await ayse.at("GET", "")).data.ai).toEqual({ provider: "openai", model: "gpt-x", shared: true });
+      expect((await ask(ayse)).data).toMatchObject({ answer: "Tamam." });
+      expect(seen.at(-1)).toMatchObject({ url: expect.stringContaining("api.openai.com"), key: "Bearer sk-server-openai-1111" });
+      expect(JSON.stringify(seen.at(-1)!.body)).toContain(JSON.stringify(DEFAULT_AI_RULES.tr).slice(1, -1));
+
+      // The saved key is used to ask for models without being typed again.
+      expect((await boss.go("POST", "/admin/ai/models", { provider: "openai" })).data).toEqual(["gpt-x"]);
+      expect(seen.at(-1)!.key).toBe("Bearer sk-server-openai-1111");
+
+      await boss.go("PATCH", "/admin/ai", { active: "anthropic", rules: "- Her yanıtı tek cümleyle ver." });
+      await ask(ayse);
+      const system = JSON.stringify(seen.at(-1)!.body.system);
+      expect(seen.at(-1)!.url).toContain("api.anthropic.com");
+      expect(system).toContain("Her yanıtı tek cümleyle ver.");
+      expect(system).not.toContain("Yanıta sonuçla başla");
+
+      // A workspace's own key goes first, the rules still hold.
+      await ayse.at("PUT", "/ai", { provider: "openai", model: "own", apiKey: "sk-own-3333-3333" });
+      expect((await ayse.at("GET", "")).data.ai).toEqual({ provider: "openai", model: "own", shared: false });
+      await ask(ayse);
+      expect(seen.at(-1)).toMatchObject({ key: "Bearer sk-own-3333-3333", body: { model: "own" } });
+      expect(JSON.stringify(seen.at(-1)!.body)).toContain("Her yanıtı tek cümleyle ver.");
+      await ayse.at("DELETE", "/ai");
+
+      await boss.go("PATCH", "/admin/ai", { rules: null });
+      expect((await boss.go("GET", "/admin/ai")).data.rules).toBeNull();
+      // With the key in use deleted, nothing is left to ask, and the other key is not put to use unasked.
+      await boss.go("DELETE", "/admin/ai/keys/anthropic");
+      expect((await boss.go("GET", "/admin/ai")).data).toMatchObject({ active: null, keys: [{ provider: "openai" }] });
+      expect((await ask(ayse)).data.error.code).toBe("ai_not_configured");
+      expect((await ayse.at("GET", "")).data.ai).toBeNull();
+      const events = (await boss.go("GET", "/admin/events?kind=account")).data as { type: string; actorId: string }[];
+      expect(events.filter((item) => item.actorId === boss.id).map((item) => item.type)).toEqual(expect.arrayContaining(["ai.changed", "ai.rules"]));
+    } finally {
+      vi.unstubAllGlobals();
+      await db.delete(t.serverAi); await db.delete(t.serverAiKeys);
+    }
   });
 });

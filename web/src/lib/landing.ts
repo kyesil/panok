@@ -26,6 +26,7 @@ export const LANDING = {
     ask: { title: "Kartları aramayın, sorun.", question: "Deniz Enerji teklifi neden bekliyor?", answer: "Kart dört gündür Bekliyor sütununda. Mert’in perşembe günkü tesis keşfinden gelecek ölçüler bekleniyor. Keşif için giriş izni yeni istendi.", link: "Deniz Enerji fiyat teklifi",
       text: "Kendi Claude, OpenAI ya da Hugging Face anahtarınızla çalışır. Yorumda @Panok yazarak da sorabilirsiniz. MCP adresi sayesinde Claude ve benzeri araçlar panolarınıza kendi içinden ulaşır." },
     end: { title: "Ekibiniz sizi bekliyor.", text: "Hesaplar davetle açılır. Davetiniz yoksa ekibinizdeki bir yöneticiden isteyin." },
+    stores: { apple: "App Store’dan indirin", google: "Google Play’den indirin", marks: "Apple logosu ve App Store, Apple Inc. ticari markalarıdır. Google Play ve Google Play logosu, Google LLC ticari markalarıdır." },
   },
   en: {
     title: "Panok: know where every job stands",
@@ -53,5 +54,6 @@ export const LANDING = {
     ask: { title: "Don’t look for the card. Ask.", question: "Why is the Deniz Energy proposal waiting?", answer: "The card has been in Waiting for four days. It needs measurements from Mert’s site survey on Thursday, and the entry permit was only just requested.", link: "Deniz Energy price proposal",
       text: "It runs on your own Claude, OpenAI or Hugging Face key. You can also ask by writing @Panok in a comment. Through the MCP address, Claude and similar tools reach your boards from their side." },
     end: { title: "Your team is waiting.", text: "Accounts are by invitation. If you don’t have one, ask an admin on your team." },
+    stores: { apple: "Download on the App Store", google: "Get it on Google Play", marks: "The Apple logo and App Store are trademarks of Apple Inc. Google Play and the Google Play logo are trademarks of Google LLC." },
   },
 } as const;

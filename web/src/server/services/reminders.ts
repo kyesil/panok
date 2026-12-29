@@ -1,5 +1,6 @@
 import { and, asc, eq, isNull, lt, ne, sql } from "drizzle-orm";
 import { db, t } from "../db";
+import { fault } from "../faults";
 import { mutate } from "./mutation";
 import { dispatchOutbox } from "./outbox";
 import { emptyTrash, sweepUploads } from "./files";
@@ -42,6 +43,9 @@ export async function runMaintenance() {
   await db.delete(t.sessions).where(lt(t.sessions.expiresAt, sql`now()`));
   await db.delete(t.rateLimits).where(lt(t.rateLimits.resetAt, sql`now()`));
   await db.delete(t.notifications).where(and(lt(t.notifications.createdAt, sql`now() - interval '90 days'`), ne(t.notifications.email, "pending")));
+  await db.delete(t.faults).where(lt(t.faults.lastAt, sql`now() - interval '30 days'`));
+  await db.delete(t.events).where(lt(t.events.createdAt, sql`now() - interval '180 days'`));
+  await db.delete(t.reports).where(lt(t.reports.resolvedAt, sql`now() - interval '180 days'`));
   await sweepUploads();
   await emptyTrash();
   return { reminders, delivered };
@@ -55,7 +59,7 @@ export function startScheduler() {
   timer = setInterval(() => {
     // Every minute the reminders, once an hour the cleaning as well.
     const work = round++ % 60 === 0 ? runMaintenance() : runReminders().then(() => dispatchOutbox());
-    work.catch((error) => console.error("[scheduler]", error));
+    work.catch((error) => fault("scheduler", error));
   }, 60_000);
   timer.unref();
 }

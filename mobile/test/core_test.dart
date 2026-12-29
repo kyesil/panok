@@ -3,10 +3,19 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:panok/core/api.dart';
 import 'package:panok/core/dates.dart';
+import 'package:panok/core/device.dart';
 import 'package:panok/core/i18n.dart';
 import 'package:panok/core/models.dart';
 
 void main() {
+  test('a phone names itself in plain letters', () {
+    expect(deviceAgent('Samsung SM-G991B', 'Android 15'), 'Panok/1 (Samsung SM-G991B; Android 15)');
+    expect(deviceAgent('iPhone 15 (Pro);\n', 'iOS\u00a026.1'), 'Panok/1 (iPhone 15 Pro; iOS 26.1)');
+    Api.device = deviceAgent('Çok', 'Android 15');
+    expect(Api(Uri.parse('https://panok.test')).headers['user-agent'], 'Panok/1 (ok; Android 15)');
+    Api.device = null;
+  });
+
   test('every wording used in the app exists in both languages', () {
     final missing = <String>{};
     for (final file in Directory('lib').listSync(recursive: true).whereType<File>().where((file) => file.path.endsWith('.dart') && !file.path.endsWith('.g.dart'))) {

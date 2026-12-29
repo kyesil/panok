@@ -17,11 +17,14 @@ export type CardSummary = {
 };
 
 export type CardFilter = {
-  q?: string; boardIds?: string[]; columnId?: string; /** User ids, or "none" for cards nobody does. */ assigneeIds?: string[]; watcherId?: string; labelIds?: string[];
+  q?: string; boardIds?: string[]; columnId?: string; /** User ids, or "none" for cards nobody does. */ assigneeIds?: string[]; watcherId?: string; /** Does it, follows it or has a part of it to do. */ involvedId?: string; labelIds?: string[];
   organizationIds?: string[]; status?: "open" | "done" | "cancelled" | "all"; due?: "overdue" | "today" | "week" | "none" | "any";
   dueFrom?: Date; dueTo?: Date; staleDays?: number; archived?: boolean; ids?: string[];
   sort?: "activity" | "moved" | "due" | "created" | "title" | "position"; limit?: number; offset?: number; timeZone?: string;
 };
+
+/** People whose words the reader has asked not to see. */
+const hidden = (ctx: Ctx) => sql`(select b.blocked_id from user_blocks b where b.user_id = ${ctx.userId})`;
 
 /** Case and accent folding that treats Turkish İ, I, ı, i alike, so "istanbul" finds "İSTANBUL". */
 const fold = (value: SQL | string) => sql`lower(translate(${value}, 'İIıŞşĞğÜüÖöÇç', 'iiissgguuoocc'))`;
@@ -47,6 +50,8 @@ export async function listCards(ctx: Ctx, filter: CardFilter, tx: Tx | typeof db
     where.push(sql`(${sql.join(any, sql` or `)})`);
   }
   if (filter.watcherId) where.push(sql`exists (select 1 from card_watchers w where w.card_id = c.id and w.user_id = ${filter.watcherId})`);
+  if (filter.involvedId) where.push(sql`(exists (select 1 from card_assignees a where a.card_id = c.id and a.user_id = ${filter.involvedId}) or exists (select 1 from card_watchers w where w.card_id = c.id and w.user_id = ${filter.involvedId})
+    or exists (select 1 from subtasks x where x.card_id = c.id and x.assignee_id = ${filter.involvedId}))`);
   if (filter.labelIds?.length) where.push(sql`exists (select 1 from card_labels l where l.card_id = c.id and l.label_id in ${filter.labelIds})`);
   if (filter.status === "open") where.push(sql`col.kind = 'normal'`);
   if (filter.status === "done") where.push(sql`col.kind = 'done'`);
@@ -81,9 +86,9 @@ export async function listCards(ctx: Ctx, filter: CardFilter, tx: Tx | typeof db
       array(select user_id::text from card_watchers x where x.card_id = c.id) "watcherIds",
       (select count(*)::int from subtasks x where x.card_id = c.id and x.done_at is not null) "subtasksDone",
       (select count(*)::int from subtasks x where x.card_id = c.id) "subtasksTotal",
-      (select count(*)::int from comments x where x.card_id = c.id) "commentCount",
+      (select count(*)::int from comments x where x.card_id = c.id and (x.author_id is null or x.author_id not in ${hidden(ctx)})) "commentCount",
       (select count(*)::int from attachments x where x.card_id = c.id and x.status = 'ready') "fileCount",
-      case when a.id is null then null else jsonb_build_object('type', a.type, 'data', a.data, 'actorId', a.actor_id, 'actor', u.name) end "lastActivity",
+      case when a.id is null then null else jsonb_build_object('type', a.type, 'data', case when a.type = 'comment.added' and a.actor_id in ${hidden(ctx)} then a.data || '{"excerpt":"…"}' else a.data end, 'actorId', a.actor_id, 'actor', u.name) end "lastActivity",
       count(*) over ()::int total
     from cards c
     join boards b on b.id = c.board_id
@@ -105,7 +110,7 @@ export async function getCard(ctx: Ctx, id: string) {
     db.select({ id: t.subtasks.id, title: t.subtasks.title, doneAt: t.subtasks.doneAt, assigneeId: t.subtasks.assigneeId, dueAt: t.subtasks.dueAt })
       .from(t.subtasks).where(eq(t.subtasks.cardId, id)).orderBy(asc(t.subtasks.position)),
     db.select({ id: t.comments.id, authorId: t.comments.authorId, author: t.users.name, isAi: t.comments.isAi, body: t.comments.body, editedAt: t.comments.editedAt, createdAt: t.comments.createdAt })
-      .from(t.comments).leftJoin(t.users, eq(t.users.id, t.comments.authorId)).where(eq(t.comments.cardId, id)).orderBy(desc(t.comments.createdAt)),
+      .from(t.comments).leftJoin(t.users, eq(t.users.id, t.comments.authorId)).where(and(eq(t.comments.cardId, id), sql`(${t.comments.authorId} is null or ${t.comments.authorId} not in ${hidden(ctx)})`)).orderBy(desc(t.comments.createdAt)),
     db.select({ id: t.attachments.id, name: t.attachments.name, mime: t.attachments.mime, size: t.attachments.size, uploaderId: t.attachments.uploaderId, createdAt: t.attachments.createdAt })
       .from(t.attachments).where(and(eq(t.attachments.cardId, id), eq(t.attachments.status, "ready"))).orderBy(desc(t.attachments.createdAt)),
     listActivity(ctx, { cardId: id, limit: 100 }),
@@ -113,9 +118,11 @@ export async function getCard(ctx: Ctx, id: string) {
   return { ...card, ...detail, subtasks, comments, files, activity };
 }
 
-export async function listActivity(ctx: Ctx, filter: { cardId?: string; boardId?: string; before?: number; limit?: number }) {
+export async function listActivity(ctx: Ctx, filter: { cardId?: string; boardId?: string; /** What the reader did, or what others did on the cards the reader follows. */ of?: "mine" | "followed"; before?: number; limit?: number }) {
   return db.select({
-    id: t.activities.id, type: t.activities.type, data: t.activities.data, via: t.activities.via, createdAt: t.activities.createdAt,
+    id: t.activities.id, type: t.activities.type,
+    data: sql<Record<string, unknown>>`case when ${t.activities.type} = 'comment.added' and ${t.activities.actorId} in ${hidden(ctx)} then ${t.activities.data} || '{"excerpt":"…"}' else ${t.activities.data} end`,
+    via: t.activities.via, createdAt: t.activities.createdAt,
     actorId: t.activities.actorId, actor: t.users.name, cardId: t.activities.cardId, boardId: t.activities.boardId,
     cardTitle: t.cards.title, cardNumber: t.cards.number,
   }).from(t.activities).innerJoin(t.cards, eq(t.cards.id, t.activities.cardId)).leftJoin(t.users, eq(t.users.id, t.activities.actorId))
@@ -124,6 +131,8 @@ export async function listActivity(ctx: Ctx, filter: { cardId?: string; boardId?
       filter.cardId ? eq(t.activities.cardId, filter.cardId) : undefined,
       // Where it happened and where the card is now: a card that has left a board takes its title with it.
       filter.boardId ? and(eq(t.activities.boardId, filter.boardId), eq(t.cards.boardId, filter.boardId)) : undefined,
+      filter.of === "mine" ? eq(t.activities.actorId, ctx.userId) : undefined,
+      filter.of === "followed" ? sql`${t.activities.actorId} is distinct from ${ctx.userId} and exists (select 1 from card_watchers w where w.card_id = ${t.activities.cardId} and w.user_id = ${ctx.userId})` : undefined,
       filter.before ? sql`${t.activities.id} < ${filter.before}` : undefined,
     )).orderBy(desc(t.activities.id)).limit(Math.min(filter.limit ?? 40, 200));
 }
@@ -426,12 +435,17 @@ export const deleteComment = (ctx: Ctx, cardId: string, id: string) => mutate(ct
   const card = await own(m, cardId);
   const [comment] = await m.tx.select().from(t.comments).where(and(eq(t.comments.cardId, cardId), eq(t.comments.id, id)));
   if (found(comment).authorId !== ctx.userId && ctx.role === "member") throw new AppError("forbidden");
-  await m.tx.delete(t.comments).where(eq(t.comments.id, id));
+  await eraseComment(m, card.id, id);
+});
+
+export async function eraseComment(m: Mutation, cardId: string, id: string) {
+  const card = await own(m, cardId);
+  found((await m.tx.delete(t.comments).where(and(eq(t.comments.cardId, cardId), eq(t.comments.id, id))).returning({ id: t.comments.id }))[0]);
   // The words must not live on in the history or in someone's notifications.
   await m.tx.update(t.activities).set({ data: {}, type: "comment.removed" }).where(and(eq(t.activities.cardId, cardId), sql`${t.activities.data}->>'commentId' = ${id}`));
   await m.tx.delete(t.notifications).where(and(eq(t.notifications.cardId, cardId), sql`${t.notifications.data}->>'commentId' = ${id}`));
   m.touch("card", card.boardId, cardId);
-});
+}
 
 /** The two home screens. Both read the same cards; they differ in what they put first. */
 export async function home(ctx: Ctx, timeZone: string) {

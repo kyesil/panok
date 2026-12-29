@@ -20,6 +20,10 @@ export const users = pgTable("users", {
   isAdmin: boolean("is_admin").notNull().default(false),
   prefs: jsonb("prefs").$type<Prefs>().notNull().default({}),
   lastWorkspaceId: uuid("last_workspace_id"),
+  /** How long a phone may go unused before it has to sign in again. Null: it stays signed in until someone signs it out. */
+  mobileSessionDays: integer("mobile_session_days").default(180),
+  /** Closed by an administrator: nothing is deleted, but nobody gets in with it. */
+  disabledAt: at("disabled_at"),
   createdAt: createdAt(),
 });
 
@@ -29,7 +33,8 @@ export const sessions = pgTable("sessions", {
   tokenHash: text("token_hash").notNull().unique(),
   client: text("client").$type<"web" | "mobile">().notNull(),
   userAgent: text("user_agent"),
-  expiresAt: at("expires_at").notNull(),
+  /** Null: does not end by itself. */
+  expiresAt: at("expires_at"),
   lastUsedAt: at("last_used_at").notNull().defaultNow(),
   createdAt: createdAt(),
 }, (t) => [index("sessions_user").on(t.userId)]);
@@ -248,7 +253,7 @@ export const activities = pgTable("activities", {
   type: text("type").notNull(),
   data: jsonb("data").$type<Record<string, unknown>>().notNull().default({}),
   createdAt: createdAt(),
-}, (t) => [cardRef(t, "activities_card"), index("activities_card_idx").on(t.cardId, t.id), index("activities_workspace_idx").on(t.workspaceId, t.id)]);
+}, (t) => [cardRef(t, "activities_card"), index("activities_card_idx").on(t.cardId, t.id), index("activities_workspace_idx").on(t.workspaceId, t.id), index("activities_actor_idx").on(t.workspaceId, t.actorId, t.id)]);
 
 /** What changed at which revision, so clients refetch only what moved. Pruned after a week. */
 export const changes = pgTable("changes", {
@@ -322,3 +327,69 @@ export const aiSettings = pgTable("ai_settings", {
   keyHint: text("key_hint").notNull(),
   updatedAt: at("updated_at").notNull().defaultNow(),
 });
+
+/** Keys an administrator put in for the whole server, one for each provider. A workspace's own key goes before them. */
+export const serverAiKeys = pgTable("server_ai_keys", {
+  provider: text("provider").$type<AiProvider>().primaryKey(),
+  model: text("model").notNull(),
+  keySealed: text("key_sealed").notNull(),
+  keyHint: text("key_hint").notNull(),
+  updatedAt: at("updated_at").notNull().defaultNow(),
+});
+/** One row: which of those keys is in use, and what the assistant has to keep to everywhere. */
+export const serverAi = pgTable("server_ai", {
+  id: integer("id").primaryKey().default(1),
+  provider: text("provider").$type<AiProvider>().references(() => serverAiKeys.provider, { onDelete: "set null" }),
+  /** Null: the rules Panok comes with. */
+  rules: text("rules"),
+  updatedAt: at("updated_at").notNull().defaultNow(),
+});
+
+/** Whose comments and notifications someone does not want to see. */
+export const blocks = pgTable("user_blocks", {
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  blockedId: uuid("blocked_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  createdAt: createdAt(),
+}, (t) => [primaryKey({ columns: [t.userId, t.blockedId] })]);
+
+export type ReportKind = "comment" | "file" | "person" | "block";
+export type ReportReason = "rude" | "private" | "unrelated" | "other";
+/** What someone asked an administrator to look at, and who blocked whom. Keeps the words as they were, in case they are changed afterwards. */
+export const reports = pgTable("reports", {
+  id: id(),
+  kind: text("kind").$type<ReportKind>().notNull(),
+  reason: text("reason").$type<ReportReason>(),
+  note: text("note"),
+  reporterId: uuid("reporter_id").references(() => users.id, { onDelete: "set null" }),
+  /** Whom it is about. Null when Panok's assistant wrote it. */
+  subjectId: uuid("subject_id").references(() => users.id, { onDelete: "set null" }),
+  workspaceId: uuid("workspace_id").references(() => workspaces.id, { onDelete: "set null" }),
+  cardId: uuid("card_id"),
+  targetId: uuid("target_id"),
+  excerpt: text("excerpt"),
+  resolvedAt: at("resolved_at"),
+  resolvedBy: uuid("resolved_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+}, (t) => [index("reports_recent").on(t.createdAt)]);
+
+/** Faults of the application itself, one row for each kind however often it happens. */
+export const faults = pgTable("faults", {
+  id: text("id").primaryKey(),
+  source: text("source").notNull(),
+  place: text("place").notNull(),
+  message: text("message").notNull(),
+  stack: text("stack"),
+  count: integer("count").notNull().default(1),
+  firstAt: at("first_at").notNull().defaultNow(),
+  lastAt: at("last_at").notNull().defaultNow(),
+}, (t) => [index("faults_recent").on(t.lastAt)]);
+
+/** What happened to accounts, for administrators. Work on cards has its own history. Holds no names: they go when the account goes. */
+export const events = pgTable("events", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  type: text("type").notNull(),
+  actorId: uuid("actor_id").references(() => users.id, { onDelete: "set null" }),
+  subjectId: uuid("subject_id").references(() => users.id, { onDelete: "set null" }),
+  workspaceId: uuid("workspace_id").references(() => workspaces.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+}, (t) => [index("events_recent").on(t.createdAt)]);

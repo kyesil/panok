@@ -6,9 +6,11 @@ import { db, t, type Orm, type Tx } from "../db";
 import type { ColumnKind, Role } from "../db/schema";
 import { env } from "../env";
 import { AppError, found } from "../errors";
+import { fault } from "../faults";
 import { sendMail } from "../mail";
 import { enter, requireRole, type Actor, type Ctx } from "./access";
 import { createUser, limit, normalizeEmail } from "./auth";
+import { record } from "./events";
 import { discard, keysUnder } from "./files";
 import { cancelDeliveries, mutate } from "./mutation";
 import { initialPositions } from "./position";
@@ -69,7 +71,8 @@ export const bootstrap = (ctx: Ctx) => db.transaction(async (tx) => {
   const seeContacts = !ctx.key || ctx.key.contacts;
   const organizations = await tx.select().from(t.organizations).where(eq(t.organizations.workspaceId, ws)).orderBy(byName(t.organizations.name));
   const contacts = seeContacts ? await tx.select().from(t.contacts).where(eq(t.contacts.workspaceId, ws)).orderBy(byName(t.contacts.name)) : [];
-  const [ai] = await tx.select({ provider: t.aiSettings.provider, model: t.aiSettings.model }).from(t.aiSettings).where(eq(t.aiSettings.workspaceId, ws));
+  const [own] = await tx.select({ provider: t.aiSettings.provider, model: t.aiSettings.model }).from(t.aiSettings).where(eq(t.aiSettings.workspaceId, ws));
+  const [shared] = own ? [] : await tx.select({ provider: t.serverAiKeys.provider, model: t.serverAiKeys.model }).from(t.serverAi).innerJoin(t.serverAiKeys, eq(t.serverAiKeys.provider, t.serverAi.provider));
   const pick = (board: typeof boards[number]) => ({
     id: board.id, name: board.name, color: board.color, archivedAt: board.archivedAt,
     columns: columns.filter((column) => column.boardId === board.id).map(({ id, name, kind }) => ({ id, name, kind })),
@@ -83,7 +86,8 @@ export const bootstrap = (ctx: Ctx) => db.transaction(async (tx) => {
     organizations: organizations.map(({ workspaceId: _, createdAt: __, ...organization }) =>
       seeContacts ? organization : { ...organization, phone: null, email: null, notes: null }),
     contacts: contacts.map(({ workspaceId: _, ...contact }) => contact),
-    ai: ai ?? null,
+    /** `shared`: the key is the server's, not this workspace's. */
+    ai: own ? { ...own, shared: false } : shared ? { ...shared, shared: true } : null,
   };
 }, { isolationLevel: "repeatable read", accessMode: "read only" });
 
@@ -184,7 +188,7 @@ export async function invite(ctx: Ctx, email: string, role: Role) {
     heading: tr ? `“${workspace.name}” ekibine katılın` : `Join “${workspace.name}”`,
     lines: [tr ? `${ctx.name} sizi Panok'ta birlikte çalışmaya davet etti. Bağlantı 7 gün geçerli.` : `${ctx.name} invited you to work together in Panok. The link works for 7 days.`],
     action: { label: tr ? "Daveti kabul et" : "Accept the invitation", url },
-  }).catch((error) => { mailed = false; console.error("[invite]", error); });
+  }).catch((error) => { mailed = false; fault("invite", error); });
   // The link is returned as well, so an invitation still works by WhatsApp or while mail is not set up.
   return { url, mailed };
 }
@@ -208,6 +212,14 @@ export async function readInvite(token: string) {
   return { email: invite.email, workspace, inviter, hasAccount: !!account };
 }
 
+/** Makes someone a member and opens the workspace for them the next time. */
+export async function joinWorkspace(tx: Tx, workspaceId: string, userId: string, role: Role) {
+  await tx.insert(t.members).values({ workspaceId, userId, role }).onConflictDoNothing();
+  await tx.update(t.users).set({ lastWorkspaceId: workspaceId }).where(eq(t.users.id, userId));
+  const [workspace] = await tx.update(t.workspaces).set({ changeSeq: sql`${t.workspaces.changeSeq} + 1` }).where(eq(t.workspaces.id, workspaceId)).returning({ seq: t.workspaces.changeSeq });
+  await tx.insert(t.changes).values({ workspaceId, seq: found(workspace).seq, scope: "workspace" });
+}
+
 /** A new person sets a name and password; an existing one must be signed in as the invited address. */
 export async function acceptInvite(token: string, actor: Actor | null, account?: { name: string; password: string; locale?: Locale }) {
   const { invite } = await validInvite(db, token);
@@ -222,11 +234,8 @@ export async function acceptInvite(token: string, actor: Actor | null, account?:
       if (!account) throw new AppError("invalid");
       user = await createUser(tx, { email: invite.email, ...account });
     }
-    await tx.insert(t.members).values({ workspaceId: invite.workspaceId, userId: user.id, role: invite.role }).onConflictDoNothing();
-    await tx.update(t.users).set({ lastWorkspaceId: invite.workspaceId }).where(eq(t.users.id, user.id));
-    const [workspace] = await tx.update(t.workspaces).set({ changeSeq: sql`${t.workspaces.changeSeq} + 1` })
-      .where(eq(t.workspaces.id, invite.workspaceId)).returning({ seq: t.workspaces.changeSeq });
-    await tx.insert(t.changes).values({ workspaceId: invite.workspaceId, seq: workspace.seq, scope: "workspace" });
+    await joinWorkspace(tx, invite.workspaceId, user.id, invite.role);
+    await record(tx, account && actor?.userId !== user.id ? "account.created" : "account.joined", { actorId: user.id, subjectId: user.id, workspaceId: invite.workspaceId });
     return { user, workspaceId: invite.workspaceId };
   });
 }

@@ -5,6 +5,7 @@ import type { CardDetail } from "../api";
 import { useLocale, useMe, useS, useSend, useWs } from "../data";
 import { Avatar, Confirm, Grow, Icon, MenuItem } from "../parts/base";
 import { ago, fold, fullDate } from "../parts/dates";
+import { ReportDialog, type Reported } from "../parts/safety";
 import { Markdown } from "../parts/markdown";
 
 const TOKEN = /@\[([^\]]+)\]\(([0-9a-f-]{36}|panok)\)/g;
@@ -78,6 +79,7 @@ export function Discussion({ card, waiting, onAsked }: { card: CardDetail; waiti
   const [tab, setTab] = useState<"comments" | "history">("comments");
   const [editing, setEditing] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
+  const [reporting, setReporting] = useState<Reported | null>(null);
   const time = (value: string) => <time dateTime={value} title={fullDate(locale, value)} className="text-xs text-muted">{ago(locale, value)}</time>;
   return (
     <section id="discussion" aria-label={s.comments} className="scroll-mt-16">
@@ -96,14 +98,16 @@ export function Discussion({ card, waiting, onAsked }: { card: CardDetail; waiti
                 {editing === comment.id
                   ? <div className="mt-1.5"><Composer autoFocus start={comment.body} onCancel={() => setEditing(null)} onSend={async (body) => { const ok = await send("PATCH", `/cards/${card.id}/comments/${comment.id}`, { body }); if (ok) setEditing(null); return ok; }} /></div>
                   : <Markdown text={comment.body} className="mt-0.5 text-sm" />}
-                {editing !== comment.id && (comment.authorId === user.id || canManage) && <p className="mt-1 flex gap-3 text-xs text-muted">
+                {editing !== comment.id && <p className="mt-1 flex gap-3 text-xs text-muted">
                   {comment.authorId === user.id && <button type="button" className="underline-offset-2 hover:underline max-md:py-2" onClick={() => setEditing(comment.id)}>{s.edit}</button>}
-                  <button type="button" className="underline-offset-2 hover:underline max-md:py-2" onClick={() => setRemoving(comment.id)}>{s.delete}</button>
+                  {(comment.authorId === user.id || canManage) && <button type="button" className="underline-offset-2 hover:underline max-md:py-2" onClick={() => setRemoving(comment.id)}>{s.delete}</button>}
+                  {comment.authorId !== user.id && <button type="button" className="underline-offset-2 hover:underline max-md:py-2" onClick={() => setReporting({ kind: "comment", targetId: comment.id, person: comment.isAi || !comment.authorId ? null : { id: comment.authorId, name: comment.author ?? "?" } })}>{s.report}</button>}
                 </p>}
               </div>
             </li>
           ))}
         </ul>
+        {reporting && <ReportDialog {...reporting} onClose={() => setReporting(null)} />}
         {removing && <Confirm title={s.delete} text={locale === "tr" ? "Yorum herkes için silinir." : "The comment is deleted for everyone."} action={s.delete} onClose={() => setRemoving(null)} onYes={() => send("DELETE", `/cards/${card.id}/comments/${removing}`)} />}
       </> : <ul className="space-y-3">
         {card.activity.map((item) => <li key={item.id} className="flex gap-2.5 text-sm">

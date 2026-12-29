@@ -1,10 +1,11 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { db, t } from "../db";
 import type { Delivery } from "../db/schema";
 import { sendMail } from "../mail";
 import { pushToUser } from "../push";
 import { describeNotification, localeFor, localeOf, type Locale } from "../../lib/describe";
 import { env } from "../env";
+import { fault } from "../faults";
 
 const MAX_ATTEMPTS = 5;
 const BATCH = 8;
@@ -33,7 +34,7 @@ async function deliverBatch() {
         and created_at > now() - interval '1 day'
       order by created_at limit ${BATCH} for update skip locked
     ) returning id`);
-  await Promise.all(claimed.rows.map(({ id }) => deliver(id).catch((error) => console.error("[outbox]", id, error))));
+  await Promise.all(claimed.rows.map(({ id }) => deliver(id).catch((error) => fault("outbox", error))));
   return claimed.rows.length;
 }
 
@@ -42,7 +43,7 @@ async function deliver(id: string) {
     note: t.notifications, user: t.users, actor: sql<string | null>`(select name from users a where a.id = ${t.notifications.actorId})`,
     cardTitle: t.cards.title, cardNumber: t.cards.number, boardName: t.boards.name,
   }).from(t.notifications)
-    .innerJoin(t.users, eq(t.users.id, t.notifications.userId))
+    .innerJoin(t.users, and(eq(t.users.id, t.notifications.userId), isNull(t.users.disabledAt)))
     .innerJoin(t.cards, eq(t.cards.id, t.notifications.cardId))
     .innerJoin(t.boards, eq(t.boards.id, t.notifications.boardId))
     // Asked again at the last moment: whoever has left the workspace must not be told what is said in it.
@@ -59,7 +60,7 @@ async function deliver(id: string) {
   const attempt = async (state: Delivery, send: () => Promise<unknown>): Promise<Delivery> => {
     if (state !== "pending") return state;
     try { await send(); return "sent"; } catch (error) {
-      console.error("[outbox]", error instanceof Error ? error.message : error);
+      fault("outbox", error);
       return note.attempts >= MAX_ATTEMPTS ? "failed" : "pending";
     }
   };

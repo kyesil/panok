@@ -1,6 +1,6 @@
 import { QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, Building2, CalendarDays, Check, ChevronsUpDown, House, Layers, LayoutGrid, LogOut, Plus, Search, Settings, Sparkles, type IconNode } from "lucide";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Bell, Building2, CalendarDays, Check, ChevronsUpDown, House, Layers, LayoutGrid, LogOut, Plus, Search, Settings, ShieldCheck, Sparkles, User, type IconNode } from "lucide";
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, Redirect, Route, Router, Switch, useLocation, useRoute } from "wouter";
 import { localeOf } from "../lib/describe";
 import { api, ApiError, get, type CardDetail, type Workspace } from "./api";
@@ -17,8 +17,12 @@ import { ShellContext, Head, type Shell } from "./views/head";
 import { HomeView } from "./views/home";
 import { InboxView } from "./views/inbox";
 import { OrganizationsView } from "./views/organizations";
+import { ProfileView } from "./views/profile";
 import { SearchDialog } from "./views/search";
 import { SettingsView } from "./views/settings";
+
+/** Few people run a server; the others need not load what is for that. */
+const AdminView = lazy(() => import("./views/admin"));
 
 export default function App() {
   return <QueryClientProvider client={queryClient}><Router base="/ui"><LocaleProvider locale={deviceLocale()}><Start /></LocaleProvider></Router></QueryClientProvider>;
@@ -37,6 +41,7 @@ function Start() {
     <MeProvider me={me}>
       <Switch>
         <Route path="/w/:ws/*?">{(params) => <Open key={params.ws} id={params.ws} />}</Route>
+        <Route path="/admin/:section?">{(params) => <Redirect to={me.user.lastWorkspaceId ? `/w/${me.user.lastWorkspaceId}/admin/${params.section ?? ""}` : "/"} replace />}</Route>
         <Route>{me.user.lastWorkspaceId ? <Redirect to={`/w/${me.user.lastWorkspaceId}`} replace /> : <Splash />}</Route>
       </Switch>
       <Toasts />
@@ -64,6 +69,7 @@ function Open({ id }: { id: string }) {
 
 function Frame() {
   const { id } = useWs();
+  const { user } = useMe();
   const s = useS();
   const { cardId } = useOpenCard();
   const [location] = useLocation();
@@ -94,7 +100,10 @@ function Frame() {
             <Route path={`/w/${id}/calendar`}><CalendarView /></Route>
             <Route path={`/w/${id}/inbox`}><InboxView /></Route>
             <Route path={`/w/${id}/organizations/:org?`}>{(params) => <OrganizationsView id={params.org} />}</Route>
+            <Route path={`/w/${id}/profile/:section?`}>{(params) => <ProfileView section={params.section} />}</Route>
+            <Route path={`/w/${id}/settings/profile`}><Redirect to={`/w/${id}/profile/details`} replace /></Route>
             <Route path={`/w/${id}/settings/:section?`}>{(params) => <SettingsView section={params.section} />}</Route>
+            {user.isAdmin && <Route path={`/w/${id}/admin/:section?`}>{(params) => <Suspense fallback={<Head title={s.admin} action={null} />}><AdminView section={params.section} /></Suspense>}</Route>}
             <Route path={`/w/${id}/c/:card`}>{(params) => <CardLink id={params.card} />}</Route>
             <Route><Head title={s.home} /><Empty title={s.errors.not_found} /></Route>
           </Switch>
@@ -140,6 +149,7 @@ function Sidebar({ onSearch, onAsk, onNewBoard, onNewWorkspace }: { onSearch: ()
   const s = useS();
   const path = usePath();
   const { ws } = useWs();
+  const { user, openReports } = useMe();
   const { data: news } = useNotifications();
   return (
     <nav aria-label={s.menu} className="flex w-58 shrink-0 flex-col border-r border-line px-3 py-3.5 max-md:hidden">
@@ -155,6 +165,7 @@ function Sidebar({ onSearch, onAsk, onNewBoard, onNewWorkspace }: { onSearch: ()
       <div className="min-h-0 flex-1 overflow-y-auto">{ws.boards.map((board) => <div key={board.id} data-hue={board.color}><Item href={path(`/b/${board.id}`)} icon={<span className="mx-0.5 grid size-3.5 place-items-center"><span className="tint-dot size-3 rounded-[4px]" /></span>}>{board.name}</Item></div>)}</div>
       <button type="button" onClick={onAsk} className="mt-2 flex h-9 items-center gap-2.5 rounded-field px-2.5 text-sm font-medium text-base-content/80 hover:bg-base-content/[.05]"><Icon of={Sparkles} />{s.askPanok}</button>
       <Item href={path("/settings")} icon={<Icon of={Settings} />}>{s.settings}</Item>
+      {user.isAdmin && <Item href={path("/admin")} icon={<Icon of={ShieldCheck} />} count={openReports}>{s.admin}</Item>}
       <AccountRow />
     </nav>
   );
@@ -164,7 +175,10 @@ const signOut = async () => { await api("POST", "/me/logout", {}).catch(() => {}
 function AccountRow() {
   const s = useS();
   const { user } = useMe();
-  return <div className="mt-2 flex items-center gap-2.5 border-t border-line pt-3 pl-2"><Avatar id={user.id} name={user.name} size={28} /><span className="min-w-0 flex-1 truncate text-sm font-medium">{user.name}</span><IconButton of={LogOut} size={16} label={s.signOut} onClick={() => void signOut()} /></div>;
+  const path = usePath();
+  const [location] = useLocation();
+  const here = location.startsWith(path("/profile"));
+  return <div className="mt-2 flex items-center gap-1 border-t border-line pt-2"><Link href={path("/profile")} aria-current={here ? "page" : undefined} title={s.profile} className={`flex h-10 min-w-0 flex-1 items-center gap-2.5 rounded-field px-2 text-sm font-medium transition-colors duration-150 ${here ? "bg-base-content/[.08]" : "hover:bg-base-content/[.05]"}`}><Avatar id={user.id} name={user.name} size={28} /><span className="min-w-0 flex-1 truncate">{user.name}</span></Link><IconButton of={LogOut} size={16} label={s.signOut} onClick={() => void signOut()} /></div>;
 }
 
 /** Everything the phone's four tabs leave out. */
@@ -178,7 +192,7 @@ function AccountMenu({ onNewWorkspace, onAsk }: { onNewWorkspace: () => void; on
     <Popover align="end" label={s.account} button={(props) => <button type="button" className="grid size-11 place-items-center rounded-full" aria-label={s.account} {...props}><Avatar id={user.id} name={user.name} size={30} /></button>}>
       {(close) => <><Workspaces close={close} onNew={onNewWorkspace} /><MenuLine />
         <MenuItem icon={<Icon of={Sparkles} />} onClick={() => { close(); onAsk(); }}>{s.askPanok}</MenuItem><MenuItem icon={<Icon of={Building2} />} onClick={go(close, "/organizations")}>{s.organizations}</MenuItem>
-        <MenuItem icon={<Icon of={Settings} />} onClick={go(close, "/settings")}>{s.settings}</MenuItem><MenuLine /><MenuItem icon={<Icon of={LogOut} />} onClick={() => void signOut()}>{s.signOut}</MenuItem></>}
+        <MenuItem icon={<Icon of={User} />} onClick={go(close, "/profile")}>{s.profile}</MenuItem><MenuItem icon={<Icon of={Settings} />} onClick={go(close, "/settings")}>{s.settings}</MenuItem>{user.isAdmin && <MenuItem icon={<Icon of={ShieldCheck} />} onClick={go(close, "/admin")}>{s.admin}</MenuItem>}<MenuLine /><MenuItem icon={<Icon of={LogOut} />} onClick={() => void signOut()}>{s.signOut}</MenuItem></>}
     </Popover>
   );
 }

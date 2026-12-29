@@ -65,3 +65,14 @@ export function describeNotification(locale: Locale, type: string, d: Data, time
     default: return who;
   }
 }
+
+/** "Chrome · Windows" or "Samsung SM-G991B · Android 15", from what a browser or our app says about itself. Null when that names nothing. */
+export function deviceName(userAgent?: string | null): string | null {
+  const ua = userAgent ?? "";
+  const app = ua.match(/^Panok\/\S+ \(([^;)]+); ([^;)]+)\)/);
+  if (app) return `${app[1]!.trim()} · ${app[2]!.trim()}`;
+  const system = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android" : /Windows/.test(ua) ? "Windows" : /Mac OS X|Macintosh/.test(ua) ? "Mac" : /CrOS/.test(ua) ? "ChromeOS" : /Linux/.test(ua) ? "Linux" : null;
+  // Most browsers also claim to be Chrome and Safari, so those two are asked last.
+  const browser = ([["Edge", /Edg(e|A|iOS)?\//], ["Opera", /OPR\//], ["Samsung Internet", /SamsungBrowser\//], ["Yandex", /YaBrowser\//], ["Firefox", /(Firefox|FxiOS)\//], ["Chrome", /(Chrome|CriOS)\//], ["Safari", /Safari\//]] as const).find(([, sign]) => sign.test(ua))?.[0];
+  return [browser, system].filter(Boolean).join(" · ") || null;
+}

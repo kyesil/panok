@@ -4,9 +4,10 @@ import { background } from "../background";
 import { db, t, type Tx } from "../db";
 import { env } from "../env";
 import { AppError, found } from "../errors";
+import { fault } from "../faults";
 import { storage, writeLocal } from "../storage";
 import { enter, type Actor, type Ctx } from "./access";
-import { mutate } from "./mutation";
+import { mutate, type Mutation } from "./mutation";
 
 export async function startUpload(ctx: Ctx, cardId: string, input: { id?: string; name: string; mime: string; size: number }) {
   if (ctx.key?.scope === "read") throw new AppError("read_only_key");
@@ -70,15 +71,14 @@ export async function openFile(ctx: Ctx, cardId: string, id: string, download: b
   return { ...(await storage().download(file.storageKey, disposition, mime)), mime, disposition };
 }
 
-export async function removeFile(ctx: Ctx, cardId: string, id: string) {
-  await mutate(ctx, async (m) => {
-    const [file] = await m.tx.delete(t.attachments).where(and(
-      eq(t.attachments.workspaceId, ctx.workspaceId), eq(t.attachments.cardId, cardId), eq(t.attachments.id, id))).returning();
-    const card = found((await m.tx.select().from(t.cards).where(eq(t.cards.id, found(file).cardId)))[0]);
-    await m.activity(card, "file.removed", { name: file.name });
-    await discard(m.tx, [file.storageKey]);
-  });
+export async function eraseFile(m: Mutation, cardId: string, id: string) {
+  const [file] = await m.tx.delete(t.attachments).where(and(
+    eq(t.attachments.workspaceId, m.ctx.workspaceId), eq(t.attachments.cardId, cardId), eq(t.attachments.id, id))).returning();
+  const card = found((await m.tx.select().from(t.cards).where(eq(t.cards.id, found(file).cardId)))[0]);
+  await m.activity(card, "file.removed", { name: file.name });
+  await discard(m.tx, [file.storageKey]);
 }
+export const removeFile = (ctx: Ctx, cardId: string, id: string) => mutate(ctx, (m) => eraseFile(m, cardId, id));
 
 /** Notes stored objects for removal in the same transaction that forgets them, so a failure in between leaves nothing behind for good. */
 export async function discard(tx: Tx | typeof db, keys: string[]) {
@@ -91,7 +91,7 @@ export const keysUnder = async (tx: Tx, where: SQL) => (await tx.select({ key: t
 export async function emptyTrash() {
   const rows = await db.select().from(t.trash).orderBy(t.trash.createdAt).limit(500);
   for (let i = 0; i < rows.length; i += 20) await Promise.all(rows.slice(i, i + 20).map(async ({ key }) => {
-    try { await storage().remove(key); await db.delete(t.trash).where(eq(t.trash.key, key)); } catch (error) { console.error("[files]", key, error); }
+    try { await storage().remove(key); await db.delete(t.trash).where(eq(t.trash.key, key)); } catch (error) { fault("files", error); }
   }));
 }
 

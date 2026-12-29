@@ -1,48 +1,60 @@
-import { Copy, KeyRound, LayoutGrid, Plus, Sparkles, Trash2, User, Users, X } from "lucide";
-import { useState, type ReactNode } from "react";
+import { Ban, Copy, Ellipsis, Flag, KeyRound, LayoutGrid, Plus, Sparkles, Trash2, UserMinus, Users, X, type IconNode } from "lucide";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
 import { api, get, type ApiKey, type Invite } from "../api";
 import { errorText, useLocale, useMe, usePath, useS, useSend, useSetPrefs, useWs } from "../data";
-import { Avatar, Confirm, Dialog, DialogHead, Field, Icon, IconButton, Segmented, Select, Swatches } from "../parts/base";
+import { Avatar, Confirm, Dialog, DialogHead, Field, Icon, IconButton, MenuItem, MenuLine, Popover, Segmented, Select, Swatches } from "../parts/base";
 import { ago, fullDate } from "../parts/dates";
+import { ReportDialog, useBlock, type Reported } from "../parts/safety";
 import { toast } from "../parts/toast";
 import { Head } from "./head";
 
-const SECTIONS = ["profile", "general", "members", "ai", "keys"] as const;
+const SECTIONS = ["general", "members", "ai", "keys"] as const;
 type Section = (typeof SECTIONS)[number];
 
 export function SettingsView({ section }: { section?: string }) {
   const s = useS();
   const path = usePath();
-  const current: Section = SECTIONS.find((item) => item === section) ?? "profile";
-  const names: Record<Section, [string, typeof User]> = { profile: [s.profile, User], general: [s.workspace, LayoutGrid], members: [s.members, Users], ai: [s.ai, Sparkles], keys: [s.keys, KeyRound] };
+  const current: Section = SECTIONS.find((item) => item === section) ?? "general";
+  const names: Record<Section, [string, IconNode]> = { general: [s.workspace, LayoutGrid], members: [s.members, Users], ai: [s.ai, Sparkles], keys: [s.keys, KeyRound] };
   return (
     <>
       <Head title={s.settings} />
       <div className="grid gap-6 px-4 pb-12 md:grid-cols-[12rem_minmax(0,40rem)] md:gap-10 md:px-6">
-        <nav aria-label={s.settings} className="flex gap-1 overflow-x-auto [scrollbar-width:none] max-md:-mx-4 max-md:px-4 md:flex-col">
-          {SECTIONS.map((key) => <Link key={key} href={path(`/settings/${key}`)} aria-current={key === current ? "page" : undefined} className={`flex h-9 shrink-0 items-center gap-2.5 rounded-field px-2.5 text-sm font-medium max-md:h-11 ${key === current ? "bg-base-content/[.08]" : "text-muted hover:bg-base-content/[.05] hover:text-base-content"}`}><Icon of={names[key][1]} />{names[key][0]}</Link>)}
-        </nav>
-        <div className="min-w-0 space-y-10">{current === "profile" ? <Profile /> : current === "general" ? <General /> : current === "members" ? <Members /> : current === "ai" ? <Ai /> : <Keys />}</div>
+        <Sections label={s.settings} current={current} items={SECTIONS.map((key) => ({ key, href: path(`/settings/${key}`), icon: names[key][1], name: names[key][0] }))} />
+        <div className="min-w-0 space-y-10">{current === "general" ? <General /> : current === "members" ? <Members /> : current === "ai" ? <Ai /> : <Keys />}</div>
       </div>
     </>
   );
 }
 
-function Part({ title, hint, children, action }: { title: string; hint?: string; children: ReactNode; action?: ReactNode }) {
+/** The parts of a screen: a column at its side, on a phone a row that starts at the one that is open. */
+export function Sections({ label, current, items }: { label: string; current: string; items: { key: string; href: string; icon: IconNode; name: string; count?: number }[] }) {
+  const row = useRef<HTMLElement>(null);
+  useEffect(() => { const nav = row.current, here = nav?.querySelector<HTMLElement>("[aria-current]"); if (nav && here) nav.scrollLeft = here.offsetLeft - nav.offsetLeft - (nav.clientWidth - here.clientWidth) / 2; }, [current]);
+  return (
+    <nav ref={row} aria-label={label} className="flex gap-1 overflow-x-auto [scrollbar-width:none] max-md:-mx-4 max-md:px-4 md:flex-col">
+      {items.map((item) => <Link key={item.key} href={item.href} aria-current={item.key === current ? "page" : undefined} className={`flex h-9 shrink-0 items-center gap-2.5 rounded-field px-2.5 text-sm font-medium max-md:h-11 ${item.key === current ? "bg-base-content/[.08]" : "text-muted hover:bg-base-content/[.05] hover:text-base-content"}`}><Icon of={item.icon} /><span className="flex-1">{item.name}</span>{!!item.count && <span className="tabular rounded-full bg-primary px-1.5 text-xs font-semibold text-primary-content">{item.count}</span>}</Link>)}
+    </nav>
+  );
+}
+
+export function Part({ title, hint, children, action }: { title: string; hint?: string; children: ReactNode; action?: ReactNode }) {
   return <section><header className="mb-3 flex items-start justify-between gap-3"><div><h2 className="text-lg font-semibold">{title}</h2>{hint && <p className="mt-1 max-w-prose text-sm text-muted">{hint}</p>}</div>{action}</header>{children}</section>;
 }
-const Line = ({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) => <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-2.5"><span><span className="block font-medium">{label}</span>{hint && <span className="block max-w-sm text-sm text-muted">{hint}</span>}</span>{children}</div>;
+export const Line = ({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) => <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-2.5"><span><span className="block font-medium">{label}</span>{hint && <span className="block max-w-sm text-sm text-muted">{hint}</span>}</span>{children}</div>;
 
-function CopyBox({ text }: { text: string }) {
+export function CopyBox({ text }: { text: string }) {
   const s = useS();
   return <div className="flex items-center gap-1 rounded-field bg-base-100 py-1 pr-1 pl-3 outline-1 outline-line"><code className="min-w-0 flex-1 overflow-x-auto py-1 text-sm whitespace-nowrap [scrollbar-width:none]">{text}</code><IconButton of={Copy} label={s.copy} onClick={async () => { await navigator.clipboard.writeText(text); toast({ text: s.copied }); }} /></div>;
 }
 
-function Profile() {
+/** Name, looks, notifications, password: what someone sets for themselves. */
+export function MyDetails() {
   const s = useS();
-  const { user } = useMe();
+  const { user, blocked } = useMe();
+  const block = useBlock();
   const client = useQueryClient();
   const setPrefs = useSetPrefs();
   const [name, setName] = useState(user.name);
@@ -53,7 +65,7 @@ function Profile() {
   const toggle = (key: string) => <input type="checkbox" className="toggle toggle-primary" checked={user.prefs[key] !== false} onChange={(event) => void setPrefs({ [key]: event.target.checked })} />;
   return (
     <>
-      <Part title={s.profile}>
+      <Part title={s.myDetails}>
         <form className="space-y-4" onSubmit={async (event) => { event.preventDefault(); try { await api("PATCH", "/me", { name }); await client.invalidateQueries({ queryKey: ["me"] }); toast({ text: s.saved }); } catch (failure) { toast({ text: errorText(s, failure), tone: "error" }); } }}>
           <Field label={s.name}><input required maxLength={120} autoComplete="name" className="input w-full" value={name} onChange={(event) => setName(event.target.value)} /></Field>
           <Field label={s.email}><input readOnly className="input w-full text-muted" value={user.email} /></Field>
@@ -69,6 +81,7 @@ function Profile() {
       <Part title={s.notifySettings}>
         <div className="divide-y divide-line"><label className="block"><Line label={s.emailMe} hint={s.emailMeHint}>{toggle("emailNotifications")}</Line></label><label className="block"><Line label={s.pushMe}>{toggle("pushNotifications")}</Line></label></div>
       </Part>
+      {blocked.length > 0 && <Part title={s.blockedPeople}><ul className="divide-y divide-line">{blocked.map((person) => <li key={person.id} className="flex items-center gap-3 py-2"><Avatar {...person} size={30} /><span className="min-w-0 flex-1 truncate font-medium">{person.name}</span><button type="button" className="btn btn-sm max-md:btn-md" onClick={() => void block(person.id, false)}>{s.unblock}</button></li>)}</ul></Part>}
       <Part title={s.password}>
         <form className="space-y-4" onSubmit={async (event) => { event.preventDefault(); setError(""); try { await api("POST", "/me/password", { current, next }); setCurrent(""); setNext(""); toast({ text: s.passwordChanged }); } catch (failure) { setError(errorText(s, failure)); } }}>
           <input type="email" hidden autoComplete="username" readOnly value={user.email} />
@@ -147,14 +160,18 @@ function Members() {
   const s = useS();
   const locale = useLocale();
   const { ws, canManage, id } = useWs();
-  const { user } = useMe();
+  const { user, blocked } = useMe();
   const send = useSend();
+  const block = useBlock();
   const client = useQueryClient();
   const owner = ws.role === "owner";
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("member");
   const [made, setMade] = useState<{ email: string; url: string; mailed: boolean } | null>(null);
   const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
+  const [reporting, setReporting] = useState<Reported | null>(null);
+  const [blocking, setBlocking] = useState<{ id: string; name: string } | null>(null);
+  const isBlocked = (person: string) => blocked.some((item) => item.id === person);
   const { data: invites } = useQuery({ queryKey: ["invites", id], queryFn: () => get<Invite[]>(`/w/${id}/invites`), enabled: canManage });
   const refresh = () => client.invalidateQueries({ queryKey: ["invites", id] });
   return (
@@ -171,39 +188,60 @@ function Members() {
       <Part title={s.members}>
         <ul className="divide-y divide-line">{ws.members.map((member) => (
           <li key={member.id} className="flex items-center gap-3 py-2.5"><Avatar {...member} size={34} />
-            <span className="min-w-0 flex-1"><span className="block truncate font-medium">{member.name}{member.id === user.id && <span className="font-normal text-muted"> ({s.you})</span>}</span><span className="block truncate text-sm text-muted">{member.email}</span></span>
+            <span className="min-w-0 flex-1"><span className="block truncate font-medium">{member.name}{member.id === user.id && <span className="font-normal text-muted"> ({s.you})</span>}{isBlocked(member.id) && <span className="font-normal text-muted"> ({s.blockedTag})</span>}</span><span className="block truncate text-sm text-muted">{member.email}</span></span>
             {owner ? <Select aria-label={`${s.role}: ${member.name}`} value={member.role} onChange={(event) => void send("PATCH", `/members/${member.id}`, { role: event.target.value })}>{(["owner", "admin", "member"] as const).map((key) => <option key={key} value={key}>{s.roles[key]}</option>)}</Select> : <span className="text-sm text-muted">{s.roles[member.role]}</span>}
-            {member.id !== user.id && (owner || (canManage && member.role === "member")) && <IconButton of={X} label={`${s.removeMember}: ${member.name}`} onClick={() => setRemoving(member)} />}
+            {member.id !== user.id && <Popover align="end" width={220} label={`${s.more}: ${member.name}`} button={(props) => <IconButton of={Ellipsis} label={`${s.more}: ${member.name}`} {...props} />}>{(close) => <>
+              <MenuItem icon={<Icon of={Flag} />} onClick={() => { close(); setReporting({ kind: "person", targetId: member.id, person: { id: member.id, name: member.name } }); }}>{s.report}</MenuItem>
+              <MenuItem icon={<Icon of={Ban} />} onClick={() => { close(); if (isBlocked(member.id)) void block(member.id, false); else setBlocking(member); }}>{isBlocked(member.id) ? s.unblock : s.block}</MenuItem>
+              {(owner || (canManage && member.role === "member")) && <><MenuLine /><MenuItem tone="error" icon={<Icon of={UserMinus} />} onClick={() => { close(); setRemoving(member); }}>{s.removeMember}</MenuItem></>}</>}</Popover>}
           </li>))}</ul>
       </Part>
+      {reporting && <ReportDialog {...reporting} onClose={() => setReporting(null)} />}
+      {blocking && <Confirm title={`${s.block}: ${blocking.name}`} text={s.blockAsk(blocking.name)} action={s.block} onClose={() => setBlocking(null)} onYes={() => block(blocking.id, true)} />}
       {removing && <Confirm title={s.removeMember} text={s.removeMemberAsk(removing.name)} action={s.removeMember} onClose={() => setRemoving(null)} onYes={() => send("DELETE", `/members/${removing.id}`)} />}
     </>
   );
 }
 
-const PROVIDERS = { anthropic: "Claude (Anthropic)", openai: "OpenAI", huggingface: "Hugging Face" } as const;
-type Provider = keyof typeof PROVIDERS;
+export const PROVIDERS = { anthropic: "Claude (Anthropic)", openai: "OpenAI", huggingface: "Hugging Face" } as const;
+export type Provider = keyof typeof PROVIDERS;
+export const firstModel = (provider: Provider) => (provider === "anthropic" ? "claude-opus-5-6" : "");
+
+/** The key and the model of a provider. A key that is already saved is never shown, only used until a new one is typed. */
+export function KeyAndModel({ saved, savedHint, apiKey, onKey, model, onModel, load }: { saved: boolean; savedHint: string; apiKey: string; onKey: (value: string) => void; model: string; onModel: (value: string) => void; /** Asks the provider; null while there is no key to ask with. */ load: (() => Promise<string[]>) | null }) {
+  const s = useS();
+  const [models, setModels] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  return (
+    <>
+      <Field label={s.apiKey} hint={saved ? savedHint : undefined}><input type="password" autoComplete="off" required={!saved} minLength={8} maxLength={500} className="input w-full" value={apiKey} onChange={(event) => onKey(event.target.value)} /></Field>
+      <Field label={s.model}><span className="flex gap-2"><input required maxLength={200} list="models" className="input min-w-0 flex-1" value={model} onChange={(event) => onModel(event.target.value)} /><datalist id="models">{models.map((item) => <option key={item} value={item} />)}</datalist>
+        <button type="button" className="btn" disabled={busy || !load} onClick={async () => { setBusy(true); try { const list = await load!(); setModels(list); if (list.length && !list.includes(model)) onModel(list[0]!); } catch (error) { toast({ text: errorText(s, error), tone: "error" }); } setBusy(false); }}>{s.loadModels}</button></span></Field>
+    </>
+  );
+}
+
 function Ai() {
   const s = useS();
   const { ws, canManage, id } = useWs();
   const send = useSend();
-  const [provider, setProvider] = useState<Provider>((ws.ai?.provider as Provider) ?? "anthropic");
-  const [apiKey, setApiKey] = useState("");
-  const [model, setModel] = useState(ws.ai?.model ?? "claude-opus-5-6");
-  const [models, setModels] = useState<string[]>([]);
-  const [busy, setBusy] = useState(false);
-  const saved = ws.ai?.provider === provider;
   const client = useQueryClient();
+  // The connection of the whole server serves this workspace until it has its own.
+  const own = ws.ai && !ws.ai.shared ? ws.ai : null;
+  const [provider, setProvider] = useState<Provider>(own?.provider ?? "anthropic");
+  const [apiKey, setApiKey] = useState("");
+  const [model, setModel] = useState(own?.model ?? firstModel("anthropic"));
+  const [busy, setBusy] = useState(false);
+  const saved = own?.provider === provider;
   const refresh = () => client.invalidateQueries({ queryKey: ["ws", id] });
   if (!canManage) return <Part title={s.ai} hint={s.aiIntro}><p className="text-sm">{ws.ai ? s.aiReady(ws.ai.model) : s.onlyAdmin}</p></Part>;
   return (
     <Part title={s.ai} hint={s.aiIntro} action={ws.ai && <span className="shrink-0 rounded-selector bg-success/12 px-2 py-1 text-sm font-medium text-success">{s.aiReady(ws.ai.model)}</span>}>
+      {ws.ai?.shared && <p className="mb-4 max-w-prose text-sm">{s.aiShared(ws.ai.model)}</p>}
       <form className="space-y-4" onSubmit={async (event) => { event.preventDefault(); setBusy(true); if (await send("PUT", "/ai", { provider, model, ...(apiKey ? { apiKey } : {}) })) { setApiKey(""); await refresh(); toast({ text: s.saved }); } setBusy(false); }}>
-        <Field label={s.provider}><Select className="w-full" value={provider} onChange={(event) => { const next = event.target.value as Provider; setProvider(next); setModels([]); setModel(next === ws.ai?.provider ? ws.ai.model : next === "anthropic" ? "claude-opus-5-6" : ""); }}>{Object.entries(PROVIDERS).map(([key, name]) => <option key={key} value={key}>{name}</option>)}</Select></Field>
-        <Field label={s.apiKey} hint={saved ? s.keyKept : undefined}><input type="password" autoComplete="off" required={!saved} minLength={8} className="input w-full" value={apiKey} onChange={(event) => setApiKey(event.target.value)} /></Field>
-        <Field label={s.model}><span className="flex gap-2"><input required maxLength={200} list="models" className="input min-w-0 flex-1" value={model} onChange={(event) => setModel(event.target.value)} /><datalist id="models">{models.map((item) => <option key={item} value={item} />)}</datalist>
-          <button type="button" className="btn" disabled={busy || apiKey.length < 8} onClick={async () => { setBusy(true); try { const list = await api<string[]>("POST", `/w/${id}/ai/models`, { provider, apiKey }); setModels(list); if (list.length && !list.includes(model)) setModel(list[0]); } catch (error) { toast({ text: errorText(s, error), tone: "error" }); } setBusy(false); }}>{s.loadModels}</button></span></Field>
-        <div className="flex justify-between"><button className="btn btn-primary" disabled={busy || !model || (!saved && !apiKey)}>{s.save}</button>{ws.ai && <button type="button" className="btn btn-ghost text-error" onClick={async () => { await send("DELETE", "/ai"); void refresh(); }}>{s.aiOff}</button>}</div>
+        <Field label={s.provider}><Select className="w-full" value={provider} onChange={(event) => { const next = event.target.value as Provider; setProvider(next); setModel(next === own?.provider ? own.model : firstModel(next)); }}>{Object.entries(PROVIDERS).map(([key, name]) => <option key={key} value={key}>{name}</option>)}</Select></Field>
+        <KeyAndModel key={provider} saved={saved} savedHint={s.keyKept} apiKey={apiKey} onKey={setApiKey} model={model} onModel={setModel} load={apiKey.length < 8 ? null : () => api<string[]>("POST", `/w/${id}/ai/models`, { provider, apiKey })} />
+        <div className="flex justify-between"><button className="btn btn-primary" disabled={busy || !model || (!saved && !apiKey)}>{s.save}</button>{own && <button type="button" className="btn btn-ghost text-error" onClick={async () => { await send("DELETE", "/ai"); void refresh(); }}>{s.aiOff}</button>}</div>
       </form>
     </Part>
   );

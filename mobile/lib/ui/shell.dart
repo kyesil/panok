@@ -11,6 +11,7 @@ import 'create.dart';
 import 'home.dart';
 import 'inbox.dart';
 import 'organizations.dart';
+import 'profile.dart';
 import 'settings.dart';
 
 final tab = ValueNotifier(0);
@@ -102,6 +103,7 @@ class Head extends StatelessWidget {
       ],
       const Divider(),
       if (!onPhone) item(LucideIcons.sparkles, t('askPanok'), () => go(const AskScreen())),
+      if (!onPhone) item(LucideIcons.user, t('profile'), () => go(const ProfileScreen())),
       item(LucideIcons.building2, t('organizations'), () => go(const OrganizationsScreen())),
       item(LucideIcons.settings, t('settings'), () => go(const SettingsScreen())),
       if (accounts.list.length > 1) ...[

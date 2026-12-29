@@ -49,6 +49,8 @@ class Api {
   final String? token;
   final http.Client _client = http.Client();
   String locale = 'tr';
+  /// What this phone calls itself to the server.
+  static String? device;
 
   /// Changes made without a connection that the server does not have yet.
   final waiting = ValueNotifier(0);
@@ -59,7 +61,7 @@ class Api {
   ImageProvider picture(String path) => NetworkImage('${url(path)}', headers: headers);
 
   Uri url(String path) => server.resolve('/api$path');
-  Map<String, String> get headers => {'accept-language': locale, if (token != null) 'authorization': 'Bearer $token'};
+  Map<String, String> get headers => {'accept-language': locale, 'user-agent': ?device, if (token != null) 'authorization': 'Bearer $token'};
 
   Future<dynamic> call(String method, String path, {Object? body, Duration timeout = const Duration(seconds: 20)}) async {
     final request = http.Request(method, url(path))..headers.addAll(headers);

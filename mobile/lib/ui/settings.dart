@@ -9,6 +9,8 @@ import '../core/push.dart';
 import '../core/theme.dart';
 import 'common.dart';
 import 'home.dart';
+import 'profile.dart';
+import 'safety.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -28,7 +30,8 @@ class SettingsScreen extends StatelessWidget {
             if (name != null && await attempt<Object>(() async => await session.api.call('PATCH', '/me', body: {'name': name})) != null) { session.account.name = name; await Future.wait([session.resource('/me').refresh(), session.resource(session.base).refresh()]); }
           }),
           if (onPhone) ListTile(leading: const Icon(LucideIcons.cloudUpload, size: 20), title: Text(t('signInAndSync')), subtitle: Text(t('signInAndSyncHint')), onTap: () { navigator.currentState!.popUntil((route) => route.isFirst); accounts.startAdding(); })
-          else ListTile(leading: const Icon(LucideIcons.server, size: 20), title: Text(t('server')), subtitle: Text(session.account.server.host)),
+          else ListTile(leading: const Icon(LucideIcons.monitorSmartphone, size: 20), title: Text(t('devices')), subtitle: Text(t('phoneSession')), onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const ProfileScreen(start: ProfileScreen.devices)))),
+          if (!onPhone) ListTile(leading: const Icon(LucideIcons.server, size: 20), title: Text(t('server')), subtitle: Text(session.account.server.host)),
         ])),
         Heading(t('appearance')),
         Panel(child: Lines([choice(t('theme'), 'theme', {'system': t('system'), 'light': t('light'), 'dark': t('dark')}), choice(t('language'), 'locale', {'system': t('system'), 'tr': 'Türkçe', 'en': 'English'})])),
@@ -45,8 +48,14 @@ class SettingsScreen extends StatelessWidget {
         Panel(child: Lines([
           if (ws.canManage) ListTile(leading: const Icon(LucideIcons.pencil, size: 20), title: Text(t('workspaceName')), subtitle: Text(ws.name), onTap: () async { final name = await askText(context, title: t('workspaceName'), start: ws.name); if (name != null && await send('PATCH', '', {'name': name}) != null) await session.resource('/me').refresh(); }),
           if (ws.canManage && !onPhone) ListTile(leading: const Icon(LucideIcons.userPlus, size: 20), title: Text(t('inviteTeam')), subtitle: Text(t('inviteHint')), onTap: () => _invite(context)),
-          if (!onPhone) for (final member in ws.members) ListTile(leading: Avatar(id: member.id, name: member.name, size: 34), title: Text(member.name), subtitle: Text('${t('roles.${member.role}')} · ${member.email}', maxLines: 1, overflow: TextOverflow.ellipsis)),
+          if (!onPhone) for (final member in ws.members) ListTile(leading: Avatar(id: member.id, name: member.name, size: 34), title: Text(member.name), subtitle: Text('${t('roles.${member.role}')} · ${isBlocked(member.id) ? t('blockedTag') : member.email}', maxLines: 1, overflow: TextOverflow.ellipsis),
+            contentPadding: const EdgeInsets.only(left: 16, right: 2),
+            trailing: member.id == session.userId ? null : IconButton(tooltip: '${t('more')}: ${member.name}', icon: Icon(LucideIcons.ellipsis, size: 18, color: context.shades.muted), onPressed: () => sheet<void>(context, title: member.name, builder: (inner) => Column(children: safetyActions(context, inner, kind: 'person', targetId: member.id, person: (id: member.id, name: member.name)))))),
         ])),
+        if (blockedOf(session).isNotEmpty) ...[
+          Heading(t('blockedPeople')),
+          Panel(child: Lines([for (final person in blockedOf(session)) ListTile(leading: Avatar(id: person.id, name: person.name, size: 34), title: Text(person.name), trailing: TextButton(onPressed: () => setBlocked(person.id, false), child: Text(t('unblock'))))])),
+        ],
         Heading(t('more')),
         Panel(child: Lines([
           if (!onPhone) ListTile(leading: const Icon(LucideIcons.externalLink, size: 20), title: Text(t('openWeb')), subtitle: Text(t('webSettings')), onTap: () => openUrl(session.account.server.resolve('/ui/w/${ws.id}/settings'))),

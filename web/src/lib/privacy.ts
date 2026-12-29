@@ -16,7 +16,9 @@ export const PRIVACY: Record<Locale, Words> = {
       { id: "account", title: "Hesapla kullanım", text: [
         "Hesabınız için adınız, e-posta adresiniz ve tercihleriniz saklanır. Şifreniz okunamayacak biçimde, özeti alınarak tutulur.",
         "Yazdığınız içerik saklanır: kartlar, açıklamalar, alt işler, yorumlar, dosyalar ve fotoğraflar, tarihler, kart geçmişi, kurumlar ile kişilerin adı, telefonu, e-postası ve adresi. Bunları o çalışma alanındaki ekip arkadaşlarınız görür.",
-        "Oturumunuz için tarayıcı ya da cihaz türü ile süre bilgisi tutulur. Art arda şifre denemelerini durdurmak için IP adresiniz kısa süreyle kaydedilir.",
+        "Bir içeriği ya da kişiyi şikâyet ettiğinizde veya birini engellediğinizde bu istek, şikâyet edilen metinle birlikte saklanır ve sunucunun yöneticisine gösterilir. Karşı tarafa gösterilmez.",
+        "Sunucunun yöneticisi hesapları (ad, e-posta, son giriş) ve kimin hangi tür işlemi ne zaman yaptığını görür. Üyesi olmadığı çalışma alanlarındaki kartların içeriği bu ekranda yer almaz.",
+        "Her oturumunuz için tarayıcı ya da cihaz modeli, giriş zamanı, son kullanım ve bitiş süresi tutulur. Bunları profilinizdeki Cihazlar bölümünde görür, oturumları oradan kapatırsınız. Telefonda oturumun ne kadar açık kalacağını da orada seçersiniz. Art arda şifre denemelerini durdurmak için IP adresiniz kısa süreyle kaydedilir.",
         "Web sitesi yalnızca gerekli çerezleri kullanır: oturumunuz ve seçtiğiniz dil.",
       ] },
       { id: "permissions", title: "Telefon izinleri", text: [
@@ -25,12 +27,12 @@ export const PRIVACY: Record<Locale, Words> = {
       { id: "others", title: "Başka hizmetler", text: [
         "Telefon bildirimleri açıksa Google Firebase'e cihazınızın bildirim numarası ile bildirimin metni gider. iPhone'da bildirim Apple üzerinden iletilir.",
         "Davet, şifre yenileme ve bildirim e-postaları Resend üzerinden gönderilir. Resend adresinizi ve e-postanın içeriğini görür.",
-        "Yapay zekâ kapalı gelir. Çalışma alanının yöneticisi kendi anahtarıyla Anthropic, OpenAI ya da Hugging Face'i bağlarsa, sorulan soru ve yanıt için gereken kartlar o hizmete gönderilir.",
+        "Yapay zekâ kapalı gelir. Sunucunun yöneticisi bütün çalışma alanları için ya da bir çalışma alanının yöneticisi kendi alanı için Anthropic, OpenAI ya da Hugging Face'i bağlarsa, sorulan soru ve yanıt için gereken kartlar o hizmete gönderilir.",
         "Yasa gerektirmedikçe bilgileriniz bunların dışında kimseyle paylaşılmaz. Bu hizmetler bilgileri Türkiye dışında işleyebilir.",
       ] },
       { id: "delete", title: "Saklama ve silme", text: [
-        "İçerik, siz silene kadar saklanır. Bildirimler 90 gün sonra silinir.",
-        "Hesabınızı web sitesinde Ayarlar › Profil, telefonda Ayarlar bölümündeki “Hesabı sil” ile kendiniz silebilirsiniz. Hesabınız, oturumlarınız ve yalnızca sizin olduğunuz çalışma alanları dosyalarıyla birlikte hemen silinir.",
+        "İçerik, siz silene kadar saklanır. Bildirimler 90 gün, hesap olayları ve sonuçlanan şikâyetler 180 gün sonra silinir. Web sitesinde ya da sunucuda oluşan hataların teknik kaydı 30 gün tutulur; bu kayda yazdığınız içerik eklenmez.",
+        "Hesabınızı web sitesinde Profil › Bilgilerim, telefonda Ayarlar bölümündeki “Hesabı sil” ile kendiniz silebilirsiniz. Hesabınız, oturumlarınız ve yalnızca sizin olduğunuz çalışma alanları dosyalarıyla birlikte hemen silinir.",
         "Ortak çalışma alanlarına yazdığınız kartlar, yorumlar ve dosyalar ekipte kalır, hesabınızla bağı kaldırılır. Bir metnin içinde geçen adınız silinmez; bunun için bize yazın.",
         "Silinen bilgiler, sunucu yedekleri silinene kadar o yedeklerde kalabilir.",
       ] },
@@ -51,7 +53,9 @@ export const PRIVACY: Record<Locale, Words> = {
       { id: "account", title: "With an account", text: [
         "For your account we store your name, email address and preferences. Your password is kept only as a hash that cannot be read back.",
         "We store what you write: cards, descriptions, subtasks, comments, files and photos, dates, card history, institutions, and the name, phone, email and address of contacts. Your teammates in that workspace can see it.",
-        "For your session we keep the browser or device type and when it expires. Your IP address is recorded for a short time to stop repeated password attempts.",
+        "When you report content or a person, or block someone, the request is stored together with the reported text and shown to the administrator of the server. The other person does not see it.",
+        "The administrator of the server sees the accounts (name, email, last use) and who did what kind of thing when. The content of cards in workspaces they are not in is not part of that screen.",
+        "For each session we keep the browser or device model, when you signed in, when it was last used and when it ends. You see these under Devices in your profile, where you can sign devices out and choose how long phones stay signed in. Your IP address is recorded for a short time to stop repeated password attempts.",
         "The website uses only the cookies it needs: your session and the language you picked.",
       ] },
       { id: "permissions", title: "Phone permissions", text: [
@@ -60,12 +64,12 @@ export const PRIVACY: Record<Locale, Words> = {
       { id: "others", title: "Other services", text: [
         "If phone notifications are on, Google Firebase receives your device's notification token and the text of the notification. On iPhone, Apple delivers it.",
         "Invitations, password resets and notification emails are sent through Resend, which sees your address and the content of the email.",
-        "AI is off by default. If a workspace admin connects Anthropic, OpenAI or Hugging Face with their own key, the question asked and the cards needed to answer it are sent to that service.",
+        "AI is off by default. If the administrator of the server connects Anthropic, OpenAI or Hugging Face for every workspace, or a workspace admin does so for theirs, the question asked and the cards needed to answer it are sent to that service.",
         "Beyond these, your information is shared with nobody unless the law requires it. These services may process it outside Türkiye.",
       ] },
       { id: "delete", title: "Keeping and deleting", text: [
-        "Content is kept until you delete it. Notifications are deleted after 90 days.",
-        "You can delete your account yourself with “Delete account”, under Settings › Profile on the website or in Settings on the phone. Your account, your sessions and the workspaces only you are in are deleted at once, with their files.",
+        "Content is kept until you delete it. Notifications are deleted after 90 days, account events and closed reports after 180 days. A technical record of errors on the website or server is kept for 30 days; what you write is not added to it.",
+        "You can delete your account yourself with “Delete account”, under Profile › My details on the website or in Settings on the phone. Your account, your sessions and the workspaces only you are in are deleted at once, with their files.",
         "Cards, comments and files you added to shared workspaces stay with the team, no longer linked to your account. Your name inside a text is not removed; write to us for that.",
         "Deleted information may remain in server backups until those backups are deleted.",
       ] },

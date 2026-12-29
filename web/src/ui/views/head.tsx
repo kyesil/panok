@@ -8,7 +8,7 @@ export const ShellContext = createContext<Shell>(null as unknown as Shell);
 export const useShell = () => useContext(ShellContext);
 
 /** The bar above every screen: where you are on the left, what you can add on the right. */
-export function Head({ title, children, before, tools }: { title: ReactNode; before?: ReactNode; children?: ReactNode; tools?: ReactNode }) {
+export function Head({ title, children, before, tools, action }: { title: ReactNode; before?: ReactNode; children?: ReactNode; tools?: ReactNode; /** In place of "add a card". */ action?: ReactNode }) {
   const s = useS();
   const { newCard, search, account } = useShell();
   return (
@@ -19,7 +19,7 @@ export function Head({ title, children, before, tools }: { title: ReactNode; bef
         <span className="flex-1" />
         <span className="flex items-center gap-2 max-md:hidden">{tools}</span>
         <IconButton of={Search} label={s.searchShort} onClick={search} className="md:hidden" />
-        <button type="button" className="btn btn-primary btn-sm max-md:btn-md max-md:btn-square gap-1.5" aria-label={s.addCard} onClick={() => newCard()}><Icon of={Plus} size={18} /><span className="max-md:hidden">{s.newCard}</span></button>
+        {action !== undefined ? action : <button type="button" className="btn btn-primary btn-sm max-md:btn-md max-md:btn-square gap-1.5" aria-label={s.addCard} onClick={() => newCard()}><Icon of={Plus} size={18} /><span className="max-md:hidden">{s.newCard}</span></button>}
         <span className="md:hidden">{account}</span>
       </div>
       {tools && <div className="flex items-center gap-2 md:hidden">{tools}</div>}

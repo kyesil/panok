@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { background } from "../background";
 import { db, t, type Tx } from "../db";
 import type { Delivery, Role } from "../db/schema";
@@ -46,7 +46,10 @@ export class Mutation {
   async notify(userIds: Iterable<string>, card: Subject, type: NotificationType, data: Record<string, unknown>, dedupeKey?: string) {
     const targets = [...new Set(userIds)].filter((userId) => userId !== this.ctx.userId);
     if (!targets.length) return;
-    const people = await this.tx.select({ id: t.users.id, prefs: t.users.prefs }).from(t.users).where(inArray(t.users.id, targets));
+    const people = await this.tx.select({ id: t.users.id, prefs: t.users.prefs }).from(t.users).where(and(inArray(t.users.id, targets), isNull(t.users.disabledAt),
+      // Nothing from someone they have blocked.
+      this.ctx.userId ? sql`not exists (select 1 from user_blocks b where b.user_id = ${t.users.id} and b.blocked_id = ${this.ctx.userId})` : undefined));
+    if (!people.length) return;
     await this.tx.insert(t.notifications).values(people.map((person) => ({
       userId: person.id, workspaceId: this.ctx.workspaceId, boardId: card.boardId, cardId: card.id,
       actorId: this.ctx.userId, type, data, dedupeKey,
