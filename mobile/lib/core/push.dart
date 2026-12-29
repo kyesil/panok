@@ -18,13 +18,16 @@ abstract final class Push {
   static String get _key => Platform.isIOS ? _iosKey : _androidKey;
   static String get _app => Platform.isIOS ? _iosApp : _androidApp;
   static bool get available => _project.isNotEmpty && _key.isNotEmpty && _app.isNotEmpty;
+  static bool _started = false;
   static Session? _registered;
+  static DateTime? _failed;
 
   /// [onOpen] gets the data of a notification someone tapped, including the one that started the app.
   static Future<void> start(void Function(Map<String, dynamic> data) onOpen) async {
     if (!available) return;
     try {
       await Firebase.initializeApp(options: FirebaseOptions(apiKey: _key, appId: _app, messagingSenderId: _sender, projectId: _project, iosBundleId: 'dev.yesil.panok'));
+      _started = true;
       FirebaseMessaging.onMessageOpenedApp.listen((message) => onOpen(message.data));
       final first = await FirebaseMessaging.instance.getInitialMessage();
       if (first != null) onOpen(first.data);
@@ -40,7 +43,9 @@ abstract final class Push {
 
   /// Tells the server where to reach the person now using this phone.
   static Future<void> register(Session session) async {
-    if (!available || !session.pushReady || identical(_registered, session) || session.prefs['pushNotifications'] == false) return;
+    if (!_started || !session.pushReady || identical(_registered, session) || session.prefs['pushNotifications'] == false) return;
+    // Some networks block Firebase; try again now and then, not on every change.
+    if (_failed case final at? when DateTime.now().difference(at) < const Duration(minutes: 5)) return;
     _registered = session;
     try {
       if (!await ask()) return;
@@ -49,6 +54,7 @@ abstract final class Push {
       if (token != null) await _tell(session, token);
     } on Exception catch (error) {
       _registered = null;
+      _failed = DateTime.now();
       debugPrint('[push] $error');
     }
   }

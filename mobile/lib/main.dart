@@ -77,11 +77,16 @@ class _PanokAppState extends State<PanokApp> with WidgetsBindingObserver {
       now?.api.onLost = (why) => toast(t('lostChange', errorText(why)));
       navigator.currentState?.popUntil((route) => route.isFirst);
       tab.value = 0;
-      if (now != null) unawaited(Push.register(now));
     }
     _sessionChanged();
   }
-  void _sessionChanged() { if (!mounted) return; setState(_speak); _open(); }
+  void _sessionChanged() {
+    if (!mounted) return;
+    setState(_speak);
+    _open();
+    // Whether the server can send notifications is known only once the profile has arrived.
+    if (accounts.session case final session?) unawaited(Push.register(session));
+  }
 
   /* ---- arriving from a link or a notification --------------------------------- */
   void _link(Uri uri) {

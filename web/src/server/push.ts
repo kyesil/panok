@@ -31,14 +31,15 @@ async function accessToken({ client_email, private_key }: ServiceAccount) {
   return cached.token;
 }
 
-/** Quietly does nothing until Firebase is configured or the person has no phone registered. */
-export async function pushToUser(userId: string, message: PushMessage) {
+/** Quietly does nothing until Firebase is configured or the person has no phone registered. [write] gets the language each phone shows. */
+export async function pushToUser(userId: string, write: (deviceLocale: string) => PushMessage) {
   const service = account();
   if (!service) return;
   const devices = await db.select().from(t.devices).where(eq(t.devices.userId, userId));
   if (!devices.length) return;
   const token = await accessToken(service);
   const results = await Promise.all(devices.map(async (device) => {
+    const message = write(device.locale);
     const response = await fetch(`https://fcm.googleapis.com/v1/projects/${service.project_id}/messages:send`, {
       method: "POST", signal: AbortSignal.timeout(10_000),
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },

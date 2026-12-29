@@ -3,7 +3,7 @@ import { db, t } from "../db";
 import type { Delivery } from "../db/schema";
 import { sendMail } from "../mail";
 import { pushToUser } from "../push";
-import { describeNotification, localeFor } from "../../lib/describe";
+import { describeNotification, localeFor, localeOf, type Locale } from "../../lib/describe";
 import { env } from "../env";
 
 const MAX_ATTEMPTS = 5;
@@ -52,7 +52,8 @@ async function deliver(id: string) {
   const { note, user } = row;
   const locale = localeFor(user.prefs);
   const timeZone = typeof user.prefs.timeZone === "string" ? user.prefs.timeZone : "Europe/Istanbul";
-  const text = describeNotification(locale, note.type, { ...note.data, actor: row.actor }, timeZone);
+  const describe = (language: Locale) => describeNotification(language, note.type, { ...note.data, actor: row.actor }, timeZone);
+  const text = describe(locale);
   const url = `${env.appUrl}/ui/w/${note.workspaceId}/c/${note.cardId}`;
 
   const attempt = async (state: Delivery, send: () => Promise<unknown>): Promise<Delivery> => {
@@ -68,9 +69,12 @@ async function deliver(id: string) {
     lines: [text, ...(typeof note.data.excerpt === "string" ? [`“${note.data.excerpt}”`] : []), row.boardName],
     action: { label: locale === "tr" ? "Kartı aç" : "Open the card", url },
   }, note.id));
-  const push = await attempt(note.push, () => pushToUser(user.id, {
-    title: row.cardTitle, body: typeof note.data.excerpt === "string" ? `${text}: ${note.data.excerpt}` : text,
-    data: { notificationId: note.id, workspaceId: note.workspaceId, boardId: note.boardId, cardId: note.cardId, userId: user.id, server: env.appUrl },
+  const push = await attempt(note.push, () => pushToUser(user.id, (deviceLocale) => {
+    const text = describe(localeOf(user.prefs.locale, localeOf(deviceLocale)));
+    return {
+      title: row.cardTitle, body: typeof note.data.excerpt === "string" ? `${text}: ${note.data.excerpt}` : text,
+      data: { notificationId: note.id, workspaceId: note.workspaceId, boardId: note.boardId, cardId: note.cardId, userId: user.id, server: env.appUrl },
+    };
   }));
   await db.update(t.notifications).set({ email, push, leasedUntil: null }).where(eq(t.notifications.id, id));
 }
