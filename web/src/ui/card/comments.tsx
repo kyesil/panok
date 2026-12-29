@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { describeActivity } from "../../lib/describe";
 import type { CardDetail } from "../api";
 import { useLocale, useMe, useS, useSend, useWs } from "../data";
-import { Avatar, Confirm, Grow, Icon, MenuItem } from "../parts/base";
+import { Avatar, Confirm, Grow, Icon, MenuItem, useUnsaved } from "../parts/base";
 import { ago, fold, fullDate } from "../parts/dates";
 import { ReportDialog, type Reported } from "../parts/safety";
 import { Markdown } from "../parts/markdown";
@@ -21,6 +21,7 @@ function Composer({ start = "", onSend, onCancel, autoFocus }: { start?: string;
   const [asking, setAsking] = useState<{ from: number; word: string } | null>(null);
   const [index, setIndex] = useState(0);
   const [busy, setBusy] = useState(false);
+  useUnsaved(!!text.trim() && text !== start.replace(TOKEN, "@$1"));
   const box = useRef<HTMLTextAreaElement>(null);
   // Two colleagues with one name are told apart by their address, here and in the text itself.
   const people = useMemo<Named[]>(() => [...ws.members.filter((member) => member.id !== user.id).map(({ id, name, email }) => ({ id, name: ws.members.some((other) => other.id !== id && other.name === name) ? `${name} (${email.split("@")[0]})` : name })), { id: "panok", name: "Panok" }], [ws.members, user.id]);

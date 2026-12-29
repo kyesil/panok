@@ -5,12 +5,13 @@ import { Link } from "wouter";
 import { DEFAULT_AI_RULES } from "../../lib/ai-rules";
 import { api, get, type AdminEvent, type Fault, type Person, type Report, type ServerAi, type Stats } from "../api";
 import { errorText, queryClient, useLocale, useMe, usePath, useS, useWs } from "../data";
-import { Avatar, Confirm, Dialog, DialogHead, Empty, Field, Grow, Icon, IconButton, MenuItem, MenuLine, Popover, Rows, Segmented, Select } from "../parts/base";
+import { Avatar, Confirm, Dialog, DialogHead, Empty, Field, Grow, Icon, IconButton, KeepOpen, MenuItem, MenuLine, Popover, Rows, Segmented, Select } from "../parts/base";
 import { ago, fileSize, fold, fullDate, tag } from "../parts/dates";
 import { toast } from "../parts/toast";
 import { ADMIN } from "./admin-words";
 import { Head } from "./head";
-import { firstModel, KeyAndModel, Part, PROVIDERS, Sections, type Provider } from "./settings";
+import { Providers } from "./ai-providers";
+import { Part, Sections } from "./settings";
 
 const SECTIONS = ["people", "reports", "stats", "events", "faults", "ai"] as const;
 type Section = (typeof SECTIONS)[number];
@@ -20,7 +21,7 @@ const useA = () => ADMIN[useLocale()];
 const useAdmin = <T,>(path: string) => useQuery({ queryKey: ["admin", path], queryFn: () => get<T>(`/admin${path}`) });
 
 /** Sends a change and reads the panel anew. Resolves to undefined after saying why it failed. */
-function useRun() {
+export function useRun() {
   const s = useS();
   return async <T = unknown,>(method: string, path: string, body?: unknown): Promise<T | undefined> => {
     try { const result = await api<T>(method, `/admin${path}`, body); void queryClient.invalidateQueries({ queryKey: ["admin"] }); void queryClient.invalidateQueries({ queryKey: ["me"] }); return result; }
@@ -38,7 +39,7 @@ export default function AdminView({ section }: { section?: string }) {
   return (
     <>
       <Head title={s.admin} action={current === "people" ? <button type="button" className="btn btn-primary btn-sm max-md:btn-md gap-1.5" onClick={() => setAdding(true)}><Icon of={Plus} />{a.addPerson}</button> : null} />
-      <div className="grid gap-6 px-4 pb-12 md:grid-cols-[12rem_minmax(0,48rem)] md:gap-10 md:px-6">
+      <div className={`grid gap-6 px-4 pb-12 ${current === "ai" ? "md:grid-cols-[12rem_minmax(0,60rem)]" : "md:grid-cols-[12rem_minmax(0,48rem)]"} md:gap-10 md:px-6`}>
         <Sections label={s.admin} current={current} items={SECTIONS.map((key) => ({ key, href: path(`/admin/${key}`), icon: ICONS[key], name: a[key], count: key === "reports" ? openReports : undefined }))} />
         <div className="min-w-0 space-y-10">{current === "people" ? <People /> : current === "reports" ? <Reports /> : current === "stats" ? <Numbers /> : current === "events" ? <Events /> : current === "faults" ? <Faults /> : <Ai />}</div>
       </div>
@@ -101,6 +102,7 @@ function AddPerson({ onClose }: { onClose: () => void }) {
     <Dialog label={a.addPerson} onClose={onClose}>
       {made ? <HandOver title={a.added(made.name)} email={made.email} password={form.password} onClose={onClose} /> : <><DialogHead title={a.addPerson} onClose={onClose} />
         <form className="space-y-4 px-5 pb-5" autoComplete="off" onSubmit={async (event) => { event.preventDefault(); setBusy(true); const result = await run<{ name: string; email: string }>("POST", "/people", { ...form, locale, role: owner ? form.role : "member", workspaceId: form.workspaceId || null }); setBusy(false); if (result) { setMade(result); void sync(); } }}>
+          <KeepOpen dirty={!!(form.name.trim() || form.email.trim())} />
           <Field label={s.name}><input autoFocus required maxLength={120} autoComplete="off" className="input w-full" value={form.name} onChange={(event) => set({ name: event.target.value })} /></Field>
           <Field label={s.email}><input type="email" required maxLength={200} autoComplete="off" className="input w-full" value={form.email} onChange={(event) => set({ email: event.target.value })} /></Field>
           <PasswordField value={form.password} onChange={(password) => set({ password })} hint={a.passwordHint} />
@@ -140,6 +142,7 @@ function EditPerson({ person, onClose }: { person: Person; onClose: () => void }
   return (
     <Dialog label={a.editPerson} onClose={onClose}><DialogHead title={a.editPerson} onClose={onClose} />
       <form className="space-y-4 px-5 pb-5" onSubmit={async (event) => { event.preventDefault(); if (await run("PATCH", `/people/${person.id}`, { name, email })) { toast({ text: s.saved }); onClose(); } }}>
+        <KeepOpen dirty={name !== person.name || email !== person.email} />
         <Field label={s.name}><input autoFocus required maxLength={120} autoComplete="off" className="input w-full" value={name} onChange={(event) => setName(event.target.value)} /></Field>
         <Field label={s.email}><input type="email" required maxLength={200} autoComplete="off" className="input w-full" value={email} onChange={(event) => setEmail(event.target.value)} /></Field>
         <div className="flex justify-end gap-2"><button type="button" className="btn btn-ghost" onClick={onClose}>{s.cancel}</button><button className="btn btn-primary">{s.save}</button></div>
@@ -318,52 +321,8 @@ function Faults() {
 /* ---- the assistant --------------------------------------------------------------- */
 function Ai() {
   const settings = useAdmin<ServerAi>("/ai");
-  return <Read query={settings}>{(data) => <><Providers {...data} /><Rules key={data.rules ?? ""} rules={data.rules} /></>}</Read>;
-}
-
-function Providers({ active, keys }: ServerAi) {
-  const a = useA();
   const run = useRun();
-  const [editing, setEditing] = useState<Provider | null>(null);
-  const [removing, setRemoving] = useState<Provider | null>(null);
-  const row = "flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1 py-2.5";
-  const radio = (value: Provider | null, disabled = false) => <input type="radio" name="provider" className="radio radio-sm disabled:opacity-60" disabled={disabled} checked={active === value} onChange={() => void run("PATCH", "/ai", { active: value })} />;
-  return (
-    <Part title={a.aiProvider} hint={a.aiProviderHint}>
-      <ul className="divide-y divide-line">
-        {(Object.keys(PROVIDERS) as Provider[]).map((provider) => {
-          const saved = keys.find((item) => item.provider === provider);
-          return (
-            <li key={provider} className={row}>
-              <label className="flex min-w-48 flex-1 items-center gap-3">{radio(provider, !saved)}<span className="min-w-0"><span className="block font-medium">{PROVIDERS[provider]}</span><span className="block text-sm text-muted [overflow-wrap:anywhere]">{saved ? `${saved.model} · ${a.keyEnds(saved.keyHint)}` : a.noKey}</span></span></label>
-              <span className="flex items-center gap-1 max-md:pl-8"><button type="button" className="btn btn-sm max-md:btn-md" aria-label={`${saved ? a.editKey : a.enterKey}: ${PROVIDERS[provider]}`} onClick={() => setEditing(provider)}>{saved ? <Icon of={Pencil} size={16} /> : <Icon of={KeyRound} size={16} />}{saved ? a.editKey : a.enterKey}</button>{saved && <IconButton of={Trash2} label={`${a.removeKey}: ${PROVIDERS[provider]}`} onClick={() => setRemoving(provider)} />}</span>
-            </li>
-          );
-        })}
-        <li className={row}><label className="flex flex-1 items-center gap-3">{radio(null)}<span><span className="block font-medium">{a.aiNone}</span><span className="block text-sm text-muted">{a.aiNoneHint}</span></span></label></li>
-      </ul>
-      {editing && <ProviderKey provider={editing} saved={keys.find((item) => item.provider === editing)} onClose={() => setEditing(null)} />}
-      {removing && <Confirm title={`${a.removeKey}: ${PROVIDERS[removing]}`} text={a.removeKeyAsk(PROVIDERS[removing])} action={a.removeKey} onClose={() => setRemoving(null)} onYes={() => run("DELETE", `/ai/keys/${removing}`)} />}
-    </Part>
-  );
-}
-
-function ProviderKey({ provider, saved, onClose }: { provider: Provider; saved?: ServerAi["keys"][number]; onClose: () => void }) {
-  const s = useS();
-  const a = useA();
-  const run = useRun();
-  const [apiKey, setApiKey] = useState("");
-  const [model, setModel] = useState(saved?.model ?? firstModel(provider));
-  const [busy, setBusy] = useState(false);
-  const key = apiKey ? { apiKey } : {};
-  return (
-    <Dialog label={PROVIDERS[provider]} onClose={onClose}><DialogHead title={PROVIDERS[provider]} onClose={onClose} />
-      <form className="space-y-4 px-5 pb-5" onSubmit={async (event) => { event.preventDefault(); setBusy(true); const done = await run("PUT", "/ai/keys", { provider, model, ...key }); setBusy(false); if (done) { toast({ text: s.saved }); onClose(); } }}>
-        <KeyAndModel saved={!!saved} savedHint={saved ? a.keySaved(saved.keyHint) : ""} apiKey={apiKey} onKey={setApiKey} model={model} onModel={setModel} load={apiKey ? (apiKey.length < 8 ? null : () => api<string[]>("POST", "/admin/ai/models", { provider, apiKey })) : saved ? () => api<string[]>("POST", "/admin/ai/models", { provider }) : null} />
-        <p className="text-xs text-muted">{a.keyHint}</p>
-        <div className="flex justify-end"><button className="btn btn-primary" disabled={busy || !model.trim() || (!saved && !apiKey)}>{s.save}</button></div>
-      </form></Dialog>
-  );
+  return <Read query={settings}>{(data) => <><Providers {...data} run={run} /><Rules key={data.rules ?? ""} rules={data.rules} /></>}</Read>;
 }
 
 function Rules({ rules }: { rules: string | null }) {

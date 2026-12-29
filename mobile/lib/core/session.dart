@@ -86,6 +86,8 @@ class Session extends ChangeNotifier {
   int _ticks = 0;
   int? _seq;
   bool _closed = false, _syncing = false;
+  /// Conversations with Panok waiting for an answer this app asked for.
+  final asking = <String>{};
   Workspace? _workspace;
   Json? _workspaceJson;
   String? workspaceId;
@@ -95,7 +97,7 @@ class Session extends ChangeNotifier {
   DateTime? _seenUntil;
 
   Resource resource(String path) => _resources.putIfAbsent(path, () {
-    final keep = path == '/me' || path.startsWith('/me/notifications') || RegExp(r'^/w/[^/]+(/home|/activity\?of=.*|/cards/[^/?]+|/cards\?.*limit=1000.*)?$').hasMatch(path);
+    final keep = path == '/me' || path.startsWith('/me/notifications') || RegExp(r'^/w/[^/]+(/home|/activity\?of=.*|/cards/[^/?]+|/cards\?.*limit=1000.*|/files\?limit=60|/ai/talks(/[^/]+)?)?$').hasMatch(path);
     return Resource(this, path, keep)..addListener(() => _changed(path));
   });
 
@@ -195,7 +197,7 @@ class Session extends ChangeNotifier {
       final cards = (news['cardIds'] as List).cast<String>();
       await invalidate((path) => path.startsWith('/me/notifications') ||
           (path == '/w/$id' && (everything || news['workspace'] == true)) ||
-          path.startsWith('/w/$id/cards?') || path == '/w/$id/home' || path.startsWith('/w/$id/activity') || path.startsWith('/w/$id/invites') ||
+          path.startsWith('/w/$id/cards?') || path.startsWith('/w/$id/files') || path == '/w/$id/home' || path.startsWith('/w/$id/activity') || path.startsWith('/w/$id/invites') ||
           (path.startsWith('/w/$id/cards/') && (everything || cards.any(path.endsWith))));
     } on ApiError catch (error) {
       if (error.status == 401) onSignedOut();
@@ -261,7 +263,7 @@ class Session extends ChangeNotifier {
     final data = item.data;
     if (data is! Map) return const [];
     if (item.path.startsWith('$base/cards?')) return [data['cards'] as List];
-    if (item.path == '$base/home') return [for (final key in ['assigned', 'overdue', 'unassigned', 'stale', 'following']) data[key] as List];
+    if (item.path == '$base/home') return [for (final key in ['open', 'assigned', 'overdue', 'unassigned', 'stale', 'following']) if (data[key] case final List list) list];
     return const [];
   }
 
@@ -459,7 +461,7 @@ class Accounts extends ChangeNotifier {
         await phone.join(to.account.key, imported: true);
       }
       for (final (:card, :file, :blob) in await phone.unsent()) {
-        final path = '/w/${phone.book.id}/cards/$card/files';
+        final path = card == null ? '/w/${phone.book.id}/files' : '/w/${phone.book.id}/cards/$card/files';
         final target = await to.api.call('POST', path, body: {for (final key in ['id', 'name', 'mime', 'size']) key: file[key]});
         if (target['ready'] != true) {
           await to.api.put(target['url'], blob.openRead(), file['size'], (target['headers'] as Map? ?? const {}).cast<String, String>());

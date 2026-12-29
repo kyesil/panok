@@ -57,6 +57,25 @@ void main() {
       expect(await again.unsent(), isEmpty);
     });
 
+    test('files without a card, people without an institution, and the first words of a description', () async {
+      final phone = await PhoneApi.create(), at = '/w/${phone.book.id}', board = phone.book.workspace['boards'][0] as Json;
+      final target = await phone.call('POST', '$at/files', body: {'name': 'Şartname.txt', 'mime': 'text/plain', 'size': 3});
+      expect((await phone.get('$at/files?limit=60'))['total'], 0, reason: 'not there until it has arrived');
+      await phone.put(target['url'], Stream.value([1, 2, 3]), 3, const {});
+      await phone.call('POST', '$at/files/${target['id']}/done', body: const {});
+      final person = await phone.call('POST', '$at/contacts', body: {'name': 'Hakan Aydın'});
+      final card = await phone.call('POST', '$at/cards', body: {'id': newId(), 'title': 'Ölçüm', 'boardId': board['id'], 'contactId': person['id'], 'description': '## Not\n\n- **Kuzey** tarafı'});
+
+      final again = (await PhoneApi.open())!, listed = await again.get('$at/files?q=sartname');
+      expect([listed['total'], listed['files'][0]['cardId'], listed['files'][0]['name']], [1, null, 'Şartname.txt']);
+      final row = CardData((await again.get('$at/cards?ids=${card['id']}&status=all'))['cards'][0] as Json);
+      expect([row.contactId, row.organizationId, row.excerpt], [person['id'], null, 'Not Kuzey tarafı']);
+      final home = await again.get('$at/home');
+      expect([home['openTotal'], home['open'][0]['id']], [1, card['id']]);
+      await again.call('DELETE', '$at/files/${target['id']}');
+      expect((await again.get('$at/files'))['total'], 0);
+    });
+
     test('what a screen does to an answer does not change the book', () async {
       final phone = await PhoneApi.create(), at = '/w/${phone.book.id}';
       await phone.call('POST', '$at/labels', body: {'name': 'Acil', 'color': 'rose'});
@@ -186,6 +205,8 @@ void main() {
       expect(SyncedApi.canWait('DELETE', '$at/boards/b/columns/x?moveTo=y'), isTrue);
       expect(SyncedApi.canWait('PATCH', at), isTrue);
       expect(SyncedApi.canWait('POST', '$at/ai/ask'), isFalse);
+      expect(SyncedApi.canWait('POST', '$at/files'), isFalse);
+      expect(SyncedApi.canWait('POST', '$at/contacts'), isTrue);
     });
   });
 

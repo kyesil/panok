@@ -1,6 +1,6 @@
 import type { listCards, getCard, home, listActivity } from "../server/services/cards";
 import type { listFaults, listPeople, listReports, readStats } from "../server/services/admin";
-import type { readServerAi } from "../server/ai/assistant";
+import type { readServerAi } from "../server/ai/providers";
 import type { listSessions } from "../server/services/auth";
 import type { bootstrap, listInvites, listWorkspaces } from "../server/services/workspaces";
 
@@ -26,7 +26,7 @@ export type Me = {
   user: { id: string; email: string; name: string; isAdmin: boolean; prefs: Prefs; lastWorkspaceId: string | null };
   workspaces: Result<typeof listWorkspaces>;
   blocked: { id: string; name: string }[]; openReports: number;
-  server: { url: string; maxUploadBytes: number; mail: boolean; push: boolean };
+  server: { url: string; maxUploadBytes: number; mail: boolean; push: boolean; chatgpt: boolean };
 };
 export type Notification = {
   id: string; type: string; data: Record<string, any>; readAt: string | null; createdAt: string; workspaceId: string; boardId: string; cardId: string;

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'api.dart';
+import 'dates.dart';
 import 'i18n.dart';
 import 'models.dart';
 
@@ -12,10 +13,10 @@ const _apart = ['description', 'remindMinutes', 'subtasks', 'comments', 'files',
 /// for someone without an account it is where their work lives; for someone with one it carries on from the saved
 /// copies while there is no connection ([partial]: it then knows only what this phone has seen).
 class Book {
-  Book({required this.me, required this.workspace, List<Json>? cards, List<Json>? recent, List<Json>? notices, this.partial = false, this.counter = 0, this.seq = 0})
-      : cards = cards ?? [], recent = recent ?? [], notices = notices ?? [];
+  Book({required this.me, required this.workspace, List<Json>? cards, List<Json>? recent, List<Json>? notices, List<Json>? files, this.partial = false, this.counter = 0, this.seq = 0})
+      : cards = cards ?? [], recent = recent ?? [], notices = notices ?? [], files = files ?? [];
   Book.from(Json json) : this(
-    me: json['me'], workspace: json['workspace'], cards: _list(json['cards']), recent: _list(json['recent']), notices: _list(json['notices']),
+    me: json['me'], workspace: json['workspace'], cards: _list(json['cards']), recent: _list(json['recent']), notices: _list(json['notices']), files: _list(json['files']),
     partial: json['partial'] == true, counter: json['counter'], seq: json['seq']);
   /// The first workspace of someone who has not signed in: one board with the usual columns, as the server would make it.
   factory Book.fresh({required String userId, required String name}) {
@@ -30,7 +31,8 @@ class Book {
   final Json me, workspace;
   /// In board order: where a card stands in this list is where it stands in its column.
   final List<Json> cards;
-  final List<Json> recent, notices;
+  /// [files]: those that belong to no card.
+  final List<Json> recent, notices, files;
   final bool partial;
   int counter, seq;
   /// Set when a reminder has come due, which is worth keeping although nothing was asked to change.
@@ -39,7 +41,7 @@ class Book {
   bool get untouched => seq == 0;
 
   static List<Json> _list(Object? value) => (value as List? ?? const []).cast<Json>().toList();
-  Json toJson() => {'me': me, 'workspace': workspace, 'cards': cards, 'recent': recent, 'notices': notices, 'partial': partial, 'counter': counter, 'seq': seq};
+  Json toJson() => {'me': me, 'workspace': workspace, 'cards': cards, 'recent': recent, 'notices': notices, 'files': files, 'partial': partial, 'counter': counter, 'seq': seq};
 
   String get id => workspace['id'];
   String get _me => me['id'];
@@ -231,6 +233,16 @@ class Book {
         list.remove(file);
         _happened(card, 'file.removed', {'name': file['name']});
 
+      // Of a workspace on the server this phone knows only some files, and must not call them all.
+      case ('GET', ['files']) when !partial: return _files(query);
+      case ('POST', ['files']) when !partial:
+        files.insert(0, {'id': input['id'], 'name': input['name'], 'mime': input['mime'], 'size': input['size'], 'uploaderId': _me, 'createdAt': _now()});
+      case ('DELETE', ['files', final one]) when !partial:
+        final own = files.where((file) => file['id'] == one).firstOrNull;
+        if (own != null) { files.remove(own); break; }
+        final card = cards.where((card) => _list(card['files']).any((file) => file['id'] == one)).firstOrNull ?? _missing();
+        return _answer('DELETE', ['cards', card['id'], 'files', one], query, input);
+
       case ('POST', ['labels' || 'organizations']):
         final item = {if (rest.first == 'organizations') ...{'kind': 'municipality', 'phone': null, 'email': null, 'address': null, 'notes': null, 'lat': null, 'lng': null}, ...input, 'id': input['id'] ?? newId()};
         (workspace[rest.first] as List).add(item);
@@ -240,7 +252,15 @@ class Book {
         final person = {'title': null, 'phone': null, 'email': null, ...input, 'id': input['id'] ?? newId(), 'organizationId': one};
         (workspace['contacts'] as List).add(person);
         return {'id': person['id']};
-      case ('PATCH', [('organizations' || 'contacts') && final which, final one]): _find(_of(which), one).addAll(input);
+      case ('POST', ['contacts']):
+        if (input['organizationId'] != null) _find(_of('organizations'), input['organizationId']);
+        final person = {'title': null, 'phone': null, 'email': null, 'organizationId': null, ...input, 'id': input['id'] ?? newId()};
+        (workspace['contacts'] as List).add(person);
+        return {'id': person['id']};
+      case ('PATCH', [('organizations' || 'contacts') && final which, final one]):
+        _find(_of(which), one).addAll(input);
+        // Cards that named only the person now name the institution too.
+        if (which == 'contacts' && input['organizationId'] != null) { for (final card in cards.where((card) => card['contactId'] == one && card['organizationId'] == null)) { card['organizationId'] = input['organizationId']; } }
       case ('DELETE', ['organizations', final one]):
         (workspace['organizations'] as List).remove(_find(_of('organizations'), one));
         (workspace['contacts'] as List).removeWhere((person) => person['organizationId'] == one);
@@ -304,19 +324,35 @@ class Book {
       final board = _board(input['boardId']), columns = (board['columns'] as List).cast<Json>();
       return (board, columns.where((column) => column['kind'] == 'normal').firstOrNull ?? columns.first);
     }();
-    final now = _now();
+    final now = _now(), contact = input['contactId'];
     // The server gives the number; until then the card has none.
     final card = <String, dynamic>{
       'id': input['id'] ?? newId(), 'number': partial ? 0 : ++counter, 'title': input['title'], 'boardId': board['id'], 'columnId': column['id'], 'version': 1, 'description': input['description'] ?? '',
       'startAt': null, 'dueAt': input['dueAt'], 'dueHasTime': input['dueHasTime'] ?? false, 'remindMinutes': input['dueAt'] == null ? null : input['remindMinutes'],
       'completedAt': column['kind'] == 'done' ? now : null, 'archivedAt': null, 'lastActivityAt': now, 'lastMovedAt': now, 'createdAt': now, 'createdBy': _me,
-      'organizationId': input['organizationId'], 'contactId': input['contactId'], 'labelIds': input['labelIds'] ?? <String>[], 'assigneeIds': <String>[], 'watcherIds': [_me],
+      'organizationId': (contact == null ? null : _employer(contact)) ?? input['organizationId'], 'contactId': contact, 'labelIds': input['labelIds'] ?? <String>[], 'assigneeIds': <String>[], 'watcherIds': [_me],
       'subtasks': <Json>[], 'comments': <Json>[], 'files': <Json>[], 'activity': <Json>[], 'lastActivity': null,
     };
     cards.add(card);
     _happened(card, 'card.created', {'title': card['title']});
     if (input['assigneeIds'] case final List people when people.isNotEmpty) _assign(card, people.cast());
     return {'id': card['id'], 'number': card['number']};
+  }
+
+  /// Where someone works, or null for someone without an institution.
+  String? _employer(Object? contact) => ContactData(_find(_of('contacts'), contact)).organizationId;
+
+  Iterable<Json> get _everyFile => [
+    for (final file in files) {...file, 'cardId': null, 'cardTitle': null, 'cardNumber': null, 'boardId': null},
+    for (final card in cards) for (final file in _list(card['files'])) {...file, 'cardId': card['id'], 'cardTitle': card['title'], 'cardNumber': card['number'], 'boardId': card['boardId']},
+  ];
+  static final _document = RegExp(r'\.(pdf|docx?|xls[xm]?|pptx?|od[tsp]|txt|md|csv|rtf)$', caseSensitive: false);
+  Json _files(Map<String, String> query) {
+    final words = fold((query['q'] ?? '').trim()).split(RegExp(r'\s+')).where((word) => word.isNotEmpty);
+    String kind(Json file) => (file['mime'] as String).startsWith('image/') ? 'image' : _document.hasMatch(file['name']) ? 'document' : 'other';
+    final found = _everyFile.where((file) => (query['kind'] == null || query['kind'] == kind(file)) && words.every('${fold(file['name'])}\n${fold(file['cardTitle'] ?? '')}'.contains)).toList()
+      ..sort((a, b) => _date(b, 'createdAt')!.compareTo(_date(a, 'createdAt')!));
+    return {'total': found.length, 'files': [for (final file in found.take(int.tryParse(query['limit'] ?? '') ?? 60)) {...file, 'readable': null, 'glimpse': null}]};
   }
 
   void _assign(Json card, List<String> next) {
@@ -345,11 +381,15 @@ class Book {
       if (before != (card['dueAt'], card['dueHasTime'])) _happened(card, 'card.due', {'dueAt': card['dueAt'], 'hasTime': card['dueHasTime']});
     }
     if (input.containsKey('remindMinutes')) card['remindMinutes'] = input['remindMinutes'];
-    if (input.containsKey('organizationId') && input['organizationId'] != card['organizationId']) {
-      card..['organizationId'] = input['organizationId']..['contactId'] = null;
-      _happened(card, 'card.organization', {'name': _of('organizations').where((item) => item['id'] == input['organizationId']).firstOrNull?['name']});
+    if (input.containsKey('organizationId') || input.containsKey('contactId')) {
+      final before = card['organizationId'], chosen = input.containsKey('contactId'), contact = chosen ? input['contactId'] : card['contactId'];
+      var place = input.containsKey('organizationId') ? input['organizationId'] : before;
+      final employer = contact == null ? null : _employer(contact);
+      if (chosen) place = employer ?? place;
+      // Only the institution changes: its own people stay behind with it, someone without an institution stays on the card.
+      card..['organizationId'] = place..['contactId'] = chosen || employer == null || employer == place ? contact : null;
+      if (place != before) _happened(card, 'card.organization', {'name': _of('organizations').where((item) => item['id'] == place).firstOrNull?['name']});
     }
-    if (input.containsKey('contactId')) card['contactId'] = input['contactId'];
     if (input['addLabels'] != null || input['removeLabels'] != null) card['labelIds'] = merged('labelIds', 'addLabels', 'removeLabels');
     if (input['assign'] != null || input['unassign'] != null) _assign(card, merged('assigneeIds', 'assign', 'unassign'));
     if (input['watching'] case final bool on) card['watcherIds'] = {...(card['watcherIds'] as List).cast<String>(), _me}.where((id) => on || id != _me).toList();
@@ -386,6 +426,7 @@ class Book {
     int count(String list, String known, [bool Function(dynamic item)? which]) => card[list] is List ? (which == null ? (card[list] as List).length : (card[list] as List).where(which).length) : card[known] ?? 0;
     return {
       for (final MapEntry(:key, :value) in card.entries) if (!_apart.contains(key)) key: value,
+      'excerpt': card['description'] is String ? brief(card['description']) : card['excerpt'] ?? '',
       'hasDescription': card['description'] is String ? (card['description'] as String).isNotEmpty : card['hasDescription'] == true,
       'subtasksDone': count('subtasks', 'subtasksDone', (item) => item['doneAt'] != null), 'subtasksTotal': count('subtasks', 'subtasksTotal'),
       'commentCount': count('comments', 'commentCount'), 'fileCount': count('files', 'fileCount'),
@@ -397,12 +438,13 @@ class Book {
   Json _query(Map<String, String> query, {bool Function(Json card)? also}) {
     final now = DateTime.now(), today = DateTime(now.year, now.month, now.day);
     List<String> ids(String key) => (query[key] ?? '').split(',').where((id) => id.isNotEmpty).toList();
-    final boards = ids('boardIds'), people = ids('assigneeIds'), labels = ids('labelIds'), places = ids('organizationIds'), words = fold((query['q'] ?? '').trim()).split(RegExp(r'\s+')).where((word) => word.isNotEmpty).toList();
+    final only = query.containsKey('ids') ? ids('ids') : null, boards = ids('boardIds'), people = ids('assigneeIds'), labels = ids('labelIds'), places = ids('organizationIds'), words = fold((query['q'] ?? '').trim()).split(RegExp(r'\s+')).where((word) => word.isNotEmpty).toList();
     final closed = {for (final board in _of('archivedBoards')) board['id']}, archived = query['archived'] == 'true', status = query['status'], from = query['dueFrom'], to = query['dueTo'];
     final number = RegExp(r'^#?(\d+)$').firstMatch((query['q'] ?? '').trim())?[1];
     final names = {for (final item in [..._of('labels'), ..._of('organizations')]) item['id']: fold(item['name'])};
     final found = cards.where((card) {
       if (closed.contains(card['boardId']) || (card['archivedAt'] != null) != archived) return false;
+      if (only != null && !only.contains(card['id'])) return false;
       if (boards.isNotEmpty && !boards.contains(card['boardId'])) return false;
       if (places.isNotEmpty && !places.contains(card['organizationId'])) return false;
       if (labels.isNotEmpty && !(card['labelIds'] as List).any(labels.contains)) return false;
@@ -440,7 +482,9 @@ class Book {
     bool followed(Json card) => (card['watcherIds'] as List).contains(_me);
     final quiet = DateTime.now().subtract(const Duration(days: 3));
     List<dynamic> list(Map<String, String> query, [bool Function(Json card)? also]) => _query({'status': 'open', ...query}, also: also)['cards'];
+    final open = _query({'status': 'open', 'sort': 'due', 'limit': '200'});
     return {
+      'open': open['cards'], 'openTotal': open['total'],
       'assigned': list({'assigneeIds': _me, 'sort': 'due', 'limit': '200'}), 'overdue': list({'due': 'overdue', 'sort': 'due', 'limit': '20'}, followed),
       'unassigned': list({'assigneeIds': 'none', 'sort': 'created', 'limit': '20'}, followed), 'stale': list({'sort': 'activity', 'limit': '20'}, (card) => followed(card) && _date(card, 'lastActivityAt')!.isBefore(quiet)),
       'following': list({'sort': 'activity', 'limit': '60'}, followed), 'recent': recent.take(30).map(_told).toList(),

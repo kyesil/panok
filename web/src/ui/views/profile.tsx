@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Eye, History, Layers, Monitor, MonitorSmartphone, Smartphone, User, type IconNode } from "lucide";
+import { Eye, History, Layers, Monitor, MonitorSmartphone, Smartphone, Sparkles, User, type IconNode } from "lucide";
 import { useState } from "react";
 import { api, get, type Sessions } from "../api";
 import { errorText, useCards, useLocale, useMe, useMyActivity, usePath, useS } from "../data";
@@ -8,10 +8,11 @@ import { Confirm, Empty, Icon, Rows, Segmented, Select } from "../parts/base";
 import { CardRow, CardRows } from "../parts/card";
 import { ago, fullDate, tag } from "../parts/dates";
 import { toast } from "../parts/toast";
+import { ChatGptPlan } from "./chatgpt";
 import { Head } from "./head";
 import { Line, MyDetails, Part, Sections } from "./settings";
 
-const SECTIONS = ["cards", "followed", "activity", "devices", "details"] as const;
+const SECTIONS = ["cards", "followed", "activity", "devices", "chatgpt", "details"] as const;
 type Section = (typeof SECTIONS)[number];
 
 /** Someone's own page. Nobody else can open it. */
@@ -19,14 +20,16 @@ export function ProfileView({ section }: { section?: string }) {
   const s = useS();
   const path = usePath();
   const current: Section = SECTIONS.find((item) => item === section) ?? "cards";
-  const names: Record<Section, [string, IconNode]> = { cards: [s.myCards, Layers], followed: [s.followedEvents, Eye], activity: [s.myActions, History], devices: [s.devices, MonitorSmartphone], details: [s.myDetails, User] };
+  const names: Record<Section, [string, IconNode]> = { cards: [s.myCards, Layers], followed: [s.followedEvents, Eye], activity: [s.myActions, History], devices: [s.devices, MonitorSmartphone], chatgpt: [s.myPlan, Sparkles], details: [s.myDetails, User] };
+  // Without the feature the entry is of no use; whoever follows a link to it is told so there.
+  const { server } = useMe();
   const wide = current === "cards";
   return (
     <>
       <Head title={s.profile} />
-      <div className={`grid gap-6 px-4 pb-12 md:gap-10 md:px-6 ${wide ? "md:grid-cols-[12rem_minmax(0,1fr)]" : "md:grid-cols-[12rem_minmax(0,40rem)]"}`}>
-        <Sections label={s.profile} current={current} items={SECTIONS.map((key) => ({ key, href: path(`/profile/${key}`), icon: names[key][1], name: names[key][0] }))} />
-        <div className="min-w-0 space-y-10">{current === "cards" ? <MyCards /> : current === "followed" ? <Happened key="followed" of="followed" /> : current === "activity" ? <Happened key="mine" of="mine" /> : current === "devices" ? <Devices /> : <MyDetails />}</div>
+      <div className={`grid gap-6 px-2.5 pb-12 md:gap-10 md:px-6 ${wide ? "md:grid-cols-[12rem_minmax(0,1fr)]" : "md:grid-cols-[12rem_minmax(0,40rem)]"}`}>
+        <Sections label={s.profile} current={current} items={SECTIONS.filter((key) => key !== "chatgpt" || server.chatgpt).map((key) => ({ key, href: path(`/profile/${key}`), icon: names[key][1], name: names[key][0] }))} />
+        <div className="min-w-0 space-y-10">{current === "cards" ? <MyCards /> : current === "followed" ? <Happened key="followed" of="followed" /> : current === "activity" ? <Happened key="mine" of="mine" /> : current === "devices" ? <Devices /> : current === "chatgpt" ? <ChatGptPlan /> : <MyDetails />}</div>
       </div>
     </>
   );

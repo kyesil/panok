@@ -8,7 +8,7 @@ import { Empty, Rows, Segmented } from "../parts/base";
 import { CardRow, CardRows } from "../parts/card";
 import { ago, dayDistance, isLate } from "../parts/dates";
 import { useOpenNotification } from "./inbox";
-import { Head } from "./head";
+import { Head, useShell } from "./head";
 
 function Group({ title, cards, tone }: { title: string; cards: Card[]; tone?: "error" }) {
   if (!cards.length) return null;
@@ -25,14 +25,18 @@ export function HomeView() {
   const s = useS();
   const { user } = useMe();
   const setPrefs = useSetPrefs();
-  const posture = user.prefs.posture === "following" ? "following" : "doing";
+  const path = usePath();
+  const { switcher } = useShell();
+  // Not "posture", which phones up to 1.0.1 set: everything open is where people start.
+  const posture = user.prefs.homeTab === "following" || user.prefs.homeTab === "doing" ? user.prefs.homeTab : "all";
   const { data, error, refetch } = useHome();
   const now = useNow();
   const groups = useMemo(() => {
     if (!data) return null;
-    if (posture === "doing") {
-      const late = data.assigned.filter(isLate);
-      const rest = data.assigned.filter((card) => !isLate(card));
+    if (posture !== "following") {
+      const cards = posture === "all" ? data.open : data.assigned;
+      const late = cards.filter(isLate);
+      const rest = cards.filter((card) => !isLate(card));
       const within = (from: number, to: number) => rest.filter((card) => { if (!card.dueAt) return false; const day = dayDistance(card.dueAt); return day >= from && day <= to; });
       return [
         { title: s.overdue, cards: late, tone: "error" as const }, { title: s.today, cards: within(-9999, 0) }, { title: s.nextDays, cards: within(1, 7) },
@@ -47,12 +51,13 @@ export function HomeView() {
   const empty = groups?.every((group) => !group.cards.length);
   return (
     <>
-      <Head title={s.home} tools={<Segmented label={s.viewAs} value={posture} onChange={(posture) => void setPrefs({ posture })} options={[{ value: "doing", label: s.doing }, { value: "following", label: s.following }]} />} />
-      <div className="grid gap-x-8 gap-y-8 px-4 pb-10 md:px-6 xl:grid-cols-[minmax(0,1fr)_19rem]">
+      <Head title={<><span className="max-md:hidden">{s.home}</span><span className="md:hidden">{switcher}</span></>} tools={<Segmented label={s.viewAs} value={posture} onChange={(homeTab) => void setPrefs({ homeTab })} options={[{ value: "all", label: s.homeAll }, { value: "doing", label: s.doing }, { value: "following", label: s.following }]} />} />
+      <div className="grid gap-x-8 gap-y-8 max-md:gap-y-5 px-2.5 pb-10 md:px-6 xl:grid-cols-[minmax(0,1fr)_19rem]">
         <div className="min-w-0 space-y-6">
           {error ? <Empty title={errorText(s, error)}><button type="button" className="btn" onClick={() => void refetch()}>{s.retry}</button></Empty>
-            : !groups ? <Rows /> : empty ? <Empty title={posture === "doing" ? s.doingEmpty : s.followingEmpty} hint={posture === "doing" ? s.doingEmptyHint : s.followingEmptyHint} />
+            : !groups ? <Rows /> : empty ? <Empty title={posture === "all" ? s.allEmpty : posture === "doing" ? s.doingEmpty : s.followingEmpty} hint={posture === "all" ? s.allEmptyHint : posture === "doing" ? s.doingEmptyHint : s.followingEmptyHint} />
             : groups.map((group) => <Group key={group.title} {...group} />)}
+          {posture === "all" && data && data.openTotal > data.open.length && <p className="text-center"><Link href={path("/cards")} className="btn">{s.showAllCards(data.openTotal)}</Link></p>}
         </div>
         <Rail />
       </div>

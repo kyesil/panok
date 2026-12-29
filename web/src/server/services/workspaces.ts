@@ -7,6 +7,7 @@ import type { ColumnKind, Role } from "../db/schema";
 import { env } from "../env";
 import { AppError, found } from "../errors";
 import { fault } from "../faults";
+import { aiOf } from "../ai/providers";
 import { sendMail } from "../mail";
 import { enter, requireRole, type Actor, type Ctx } from "./access";
 import { createUser, limit, normalizeEmail } from "./auth";
@@ -71,8 +72,7 @@ export const bootstrap = (ctx: Ctx) => db.transaction(async (tx) => {
   const seeContacts = !ctx.key || ctx.key.contacts;
   const organizations = await tx.select().from(t.organizations).where(eq(t.organizations.workspaceId, ws)).orderBy(byName(t.organizations.name));
   const contacts = seeContacts ? await tx.select().from(t.contacts).where(eq(t.contacts.workspaceId, ws)).orderBy(byName(t.contacts.name)) : [];
-  const [own] = await tx.select({ provider: t.aiSettings.provider, model: t.aiSettings.model }).from(t.aiSettings).where(eq(t.aiSettings.workspaceId, ws));
-  const [shared] = own ? [] : await tx.select({ provider: t.serverAiKeys.provider, model: t.serverAiKeys.model }).from(t.serverAi).innerJoin(t.serverAiKeys, eq(t.serverAiKeys.provider, t.serverAi.provider));
+  const ai = await aiOf(tx, ctx);
   const pick = (board: typeof boards[number]) => ({
     id: board.id, name: board.name, color: board.color, archivedAt: board.archivedAt,
     columns: columns.filter((column) => column.boardId === board.id).map(({ id, name, kind }) => ({ id, name, kind })),
@@ -85,9 +85,9 @@ export const bootstrap = (ctx: Ctx) => db.transaction(async (tx) => {
     members,
     organizations: organizations.map(({ workspaceId: _, createdAt: __, ...organization }) =>
       seeContacts ? organization : { ...organization, phone: null, email: null, notes: null }),
-    contacts: contacts.map(({ workspaceId: _, ...contact }) => contact),
-    /** `shared`: the key is the server's, not this workspace's. */
-    ai: own ? { ...own, shared: false } : shared ? { ...shared, shared: true } : null,
+    // Phones with version 1.0.1 or older cannot read a person without an institution as null.
+    contacts: contacts.map(({ workspaceId: _, ...contact }) => ({ ...contact, organizationId: contact.organizationId ?? (ctx.via === "mobile" ? "" : null) })),
+    ai,
   };
 }, { isolationLevel: "repeatable read", accessMode: "read only" });
 

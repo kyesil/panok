@@ -24,7 +24,7 @@ export function CardsView() {
   return (
     <>
       <Head title={s.cards} tools={<ListOrCalendar value="list" />}><FilterBar statuses sorts={["activity", "moved", "due", "created", "title"]} defaultSort="activity" count={data?.total} /></Head>
-      <div className={`px-4 pb-10 transition-opacity md:px-6 ${isPlaceholderData ? "opacity-60" : ""}`}>
+      <div className={`px-2.5 pb-10 transition-opacity md:px-6 ${isPlaceholderData ? "opacity-60" : ""}`}>
         {error ? <Empty title={errorText(s, error)} /> : !data ? <Rows count={8} /> : !data.cards.length
           ? <Empty title={active ? s.noMatch : s.noCards} hint={active ? undefined : s.noCardsHint}>{active && <button type="button" className="btn" onClick={clear}>{s.clearAll}</button>}</Empty>
           : <><CardRows>{data.cards.map((card) => <CardRow key={card.id} card={card} />)}</CardRows>

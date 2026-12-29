@@ -3,9 +3,10 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { localeFor, localeOf } from "../../lib/describe";
-import * as assistant from "../ai/assistant";
-import { answerInComment, ask, deleteAiSettings, listModels, readAiSettings, saveAiSettings } from "../ai/assistant";
+import { answerInComment, ask, testConnection } from "../ai/assistant";
+import * as chatgpt from "../ai/chatgpt";
 import { handleMcp } from "../ai/mcp";
+import * as providers from "../ai/providers";
 import { background } from "../background";
 import { hashToken, newToken, safeEqual } from "../crypto";
 import { db, t } from "../db";
@@ -20,6 +21,7 @@ import * as cards from "../services/cards";
 import * as directory from "../services/directory";
 import { recordNow } from "../services/events";
 import * as files from "../services/files";
+import * as talks from "../services/talks";
 import { importPhoneBook } from "../services/import";
 import { maybeRunReminders, runMaintenance, startScheduler } from "../services/reminders";
 import * as safety from "../services/safety";
@@ -170,7 +172,7 @@ me.get("/", async (c) => {
   const { passwordHash: _, createdAt: __, disabledAt: ___, ...profile } = found(user);
   const lastWorkspaceId = list.some((item) => item.id === user.lastWorkspaceId) ? user.lastWorkspaceId : list[0]?.id ?? null;
   const [blocked, openReports] = await Promise.all([safety.blockedBy(uid(c)), user.isAdmin ? admin.openReports() : 0]);
-  return c.json({ user: { ...profile, lastWorkspaceId }, workspaces: list, blocked, openReports, server: { url: env.appUrl, maxUploadBytes: env.maxUploadBytes, mail: !!env.resendKey, push: !!env.fcmServiceAccount } });
+  return c.json({ user: { ...profile, lastWorkspaceId }, workspaces: list, blocked, openReports, server: { url: env.appUrl, maxUploadBytes: env.maxUploadBytes, mail: !!env.resendKey, push: !!env.fcmServiceAccount, chatgpt: env.chatgptPlan } });
 });
 me.patch("/", async (c) => {
   const input = await body(c, z.object({
@@ -220,7 +222,7 @@ const phoneBook = z.object({
     id: uuid, name, kind: z.enum(["municipality", "company", "other"]), phone: optionalText(40), email: optionalText(200), address: optionalText(500),
     lat: z.number().min(-90).max(90).nullish(), lng: z.number().min(-180).max(180).nullish(), notes: optionalText(5000),
   })).max(5000),
-  contacts: z.array(z.object({ id: uuid, organizationId: uuid, name, title: optionalText(120), phone: optionalText(40), email: optionalText(200) })).max(10_000),
+  contacts: z.array(z.object({ id: uuid, organizationId: uuid.nullish().transform((value) => value ?? null), name, title: optionalText(120), phone: optionalText(40), email: optionalText(200) })).max(10_000),
   cards: z.array(z.object({
     id: uuid, number: z.number().int().min(1).max(1_000_000), columnId: uuid, title: z.string().trim().min(1).max(300), description: z.string().max(50_000).default(""), startAt: moment, dueAt: moment, dueHasTime: z.boolean().default(false),
     remindMinutes: z.number().int().min(0).max(43_200).nullish().transform((value) => value ?? null), completedAt: moment, archivedAt: moment, createdAt: date, lastMovedAt: date,
@@ -305,6 +307,12 @@ me.delete("/keys/:id", async (c) => {
   await db.delete(t.apiKeys).where(and(eq(t.apiKeys.userId, uid(c)), eq(t.apiKeys.id, param(c, "id"))));
   return c.json({ ok: true });
 });
+me.get("/chatgpt", async (c) => c.json(await chatgpt.readPlan(uid(c))));
+me.post("/chatgpt/start", async (c) => c.json(await chatgpt.startPlan(uid(c))));
+me.post("/chatgpt/finish", async (c) => c.json(await chatgpt.finishPlan(uid(c), (await body(c, z.object({ address: z.string().min(1).max(8000) }))).address)));
+me.get("/chatgpt/models", async (c) => c.json(await chatgpt.planModels(uid(c))));
+me.patch("/chatgpt", async (c) => ok(c, chatgpt.setPlanModel(uid(c), (await body(c, z.object({ model: z.string().min(1).max(200) }))).model)));
+me.delete("/chatgpt", async (c) => c.json(await chatgpt.endPlan(uid(c))));
 api.route("/me", me);
 
 api.put("/uploads/:id", async (c) => {
@@ -331,19 +339,23 @@ run.patch("/reports/:id", async (c) => ok(c, admin.resolveReport(who(c), param(c
 run.delete("/reports/:id/content", (c) => ok(c, admin.removeReported(who(c), param(c, "id"))));
 run.get("/stats", async (c) => c.json(await admin.readStats((await preferences(uid(c))).timeZone)));
 run.get("/events", async (c) => { const input = query(c, z.object({ kind: z.enum(["account", "work"]).default("account"), before: z.coerce.number().int().optional() })); return c.json(await admin.listEvents(input.kind, input.before)); });
-const provider = z.enum(["anthropic", "openai", "huggingface"]);
-const apiKey = z.string().trim().min(8).max(500);
+const apiKey = z.string().trim().min(1).max(500);
 const model = z.string().trim().min(1).max(200);
-run.get("/ai", async (c) => c.json(await assistant.readServerAi()));
+const target = z.object({ id: uuid.optional(), preset: z.string().max(40), baseUrl: z.string().max(500).nullish(), apiKey: apiKey.nullish(), model: model.optional(), contextTokens: z.number().int().min(2000).max(10_000_000).nullish() });
+const profile = target.omit({ id: true }).extend({ name, model, enabled: z.boolean().default(true) });
+run.get("/ai", async (c) => c.json(await providers.readServerAi()));
 run.patch("/ai", async (c) => {
-  const input = await body(c, z.object({ active: provider.nullable().optional(), rules: z.string().max(8000).nullable().optional() }));
-  if (input.active !== undefined) await assistant.useServerKey(who(c), input.active);
-  if (input.rules !== undefined) await assistant.saveAiRules(who(c), input.rules);
+  const input = await body(c, z.object({ active: uuid.nullable().optional(), rules: z.string().max(8000).nullable().optional() }));
+  if (input.active !== undefined) await providers.activateProfile(who(c), input.active);
+  if (input.rules !== undefined) await providers.saveAiRules(who(c), input.rules);
   return c.json({ ok: true });
 });
-run.post("/ai/models", async (c) => { const input = await body(c, z.object({ provider, apiKey: apiKey.optional() })); return c.json(await assistant.listServerModels(who(c), input.provider, input.apiKey)); });
-run.put("/ai/keys", async (c) => ok(c, assistant.saveServerKey(who(c), await body(c, z.object({ provider, model, apiKey: apiKey.optional() })))));
-run.delete("/ai/keys/:provider", (c) => { const { data } = provider.safeParse(c.req.param("provider")); return ok(c, assistant.removeServerKey(who(c), found(data))); });
+run.post("/ai/profiles", async (c) => c.json(await providers.saveProfile(who(c), null, await body(c, profile)), 201));
+run.patch("/ai/profiles/:id", async (c) => c.json(await providers.saveProfile(who(c), param(c, "id"), await body(c, profile))));
+run.delete("/ai/profiles/:id", (c) => ok(c, providers.removeProfile(who(c), param(c, "id"))));
+run.post("/ai/models", async (c) => c.json(await providers.listServerModels(who(c), await body(c, target))));
+run.post("/ai/test", async (c) => c.json(await testConnection(who(c), await body(c, target.extend({ model })))));
+run.post("/ai/scan", async (c) => c.json(await providers.scanLocal(who(c))));
 run.get("/faults", async (c) => c.json(await admin.listFaults()));
 run.delete("/faults", (c) => ok(c, admin.clearFaults()));
 run.delete("/faults/:id", (c) => ok(c, admin.clearFaults(c.req.param("id"))));
@@ -399,7 +411,7 @@ w.delete("/boards/:id/columns/:column", (c) => ok(c, boards.deleteColumn(cx(c), 
 
 const ids = z.string().transform((value) => value.split(",").filter(Boolean)).pipe(z.array(uuid).max(50));
 const filter = z.object({
-  q: z.string().max(200).optional(), boardIds: ids.optional(), columnId: uuid.optional(), assigneeIds: z.string().transform((value) => value.split(",").filter(Boolean)).pipe(z.array(z.union([uuid, z.literal("none")])).max(50)).optional(), watcherId: uuid.optional(), involvedId: uuid.optional(),
+  q: z.string().max(200).optional(), ids: ids.optional(), boardIds: ids.optional(), columnId: uuid.optional(), assigneeIds: z.string().transform((value) => value.split(",").filter(Boolean)).pipe(z.array(z.union([uuid, z.literal("none")])).max(50)).optional(), watcherId: uuid.optional(), involvedId: uuid.optional(),
   labelIds: ids.optional(), organizationIds: ids.optional(), status: z.enum(["open", "done", "cancelled", "all"]).optional(), due: z.enum(["overdue", "today", "week", "none", "any"]).optional(),
   dueFrom: date.optional(), dueTo: date.optional(), staleDays: z.coerce.number().int().min(1).max(365).optional(), archived: z.stringbool().optional(),
   sort: z.enum(["activity", "moved", "due", "created", "title", "position"]).optional(), limit: z.coerce.number().int().min(1).max(1000).optional(), offset: z.coerce.number().int().min(0).optional(),
@@ -436,20 +448,31 @@ w.post("/cards/:id/comments", async (c) => {
 w.patch("/cards/:id/comments/:comment", async (c) => ok(c, cards.updateComment(cx(c), param(c, "id"), param(c, "comment"), (await body(c, text)).body)));
 w.delete("/cards/:id/comments/:comment", (c) => ok(c, cards.deleteComment(cx(c), param(c, "id"), param(c, "comment"))));
 
-w.post("/cards/:id/files", async (c) => c.json(await files.startUpload(cx(c), param(c, "id"), await body(c, z.object({
+const upload = z.object({
   ...given, name: z.string().trim().min(1).max(200).transform((value) => value.replace(/[\u0000-\u001f/\\]/g, "_")), mime: z.string().max(150).transform((value) => (/^[\w.+-]+\/[\w.+-]+$/.test(value) ? value : "application/octet-stream")),
   size: z.number().int().min(1),
-}))), 201));
+});
+w.post("/cards/:id/files", async (c) => c.json(await files.startUpload(cx(c), param(c, "id"), await body(c, upload)), 201));
 w.post("/cards/:id/files/:file/done", (c) => ok(c, files.finishUpload(cx(c), param(c, "id"), param(c, "file"))));
-w.get("/cards/:id/files/:file", async (c) => {
-  const file = await files.openFile(cx(c), param(c, "id"), param(c, "file"), c.req.query("download") === "1");
+const sendFile = async (c: Context, file: Awaited<ReturnType<typeof files.openFile>>) => {
   if ("redirect" in file) return c.redirect(file.redirect, 302);
   return new Response(file.stream, { headers: {
     "content-type": file.mime, "content-length": String(file.size), "content-disposition": file.disposition,
     "x-content-type-options": "nosniff", "content-security-policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'", "cache-control": "private, max-age=300",
   } });
-});
+};
+w.get("/cards/:id/files/:file", async (c) => sendFile(c, await files.openFile(cx(c), param(c, "id"), param(c, "file"), c.req.query("download") === "1")));
 w.delete("/cards/:id/files/:file", (c) => ok(c, files.removeFile(cx(c), param(c, "id"), param(c, "file"))));
+
+// Every file of the workspace, those on cards included. What is added here belongs to no card.
+w.get("/files", async (c) => c.json(await files.listFiles(cx(c), query(c, z.object({
+  q: z.string().max(200).optional(), kind: z.enum(["image", "document", "other"]).optional(), place: z.enum(["card", "loose"]).optional(),
+  limit: z.coerce.number().int().min(1).max(1000).default(60), offset: z.coerce.number().int().min(0).default(0),
+})))));
+w.post("/files", async (c) => c.json(await files.startUpload(cx(c), null, await body(c, upload)), 201));
+w.post("/files/:file/done", (c) => ok(c, files.finishUpload(cx(c), null, param(c, "file"))));
+w.get("/files/:file", async (c) => sendFile(c, await files.openFile(cx(c), undefined, param(c, "file"), c.req.query("download") === "1")));
+w.delete("/files/:file", (c) => ok(c, files.removeFile(cx(c), undefined, param(c, "file"))));
 
 const label = z.object({ name: z.string().trim().min(1).max(60), color });
 w.post("/labels", async (c) => c.json(await directory.createLabel(cx(c), await body(c, label.extend(given))), 201));
@@ -464,19 +487,30 @@ const contact = z.object({ name, title: optionalText(120), phone: optionalText(4
 w.post("/organizations", async (c) => c.json(await directory.createOrganization(cx(c), await body(c, organization.extend(given))), 201));
 w.patch("/organizations/:id", async (c) => ok(c, directory.updateOrganization(cx(c), param(c, "id"), await body(c, organization))));
 w.delete("/organizations/:id", (c) => ok(c, directory.deleteOrganization(cx(c), param(c, "id"))));
-w.post("/organizations/:id/contacts", async (c) => c.json(await directory.createContact(cx(c), param(c, "id"), await body(c, contact.extend(given))), 201));
-w.patch("/contacts/:id", async (c) => ok(c, directory.updateContact(cx(c), param(c, "id"), await body(c, contact))));
+w.post("/organizations/:id/contacts", async (c) => c.json(await directory.createContact(cx(c), { ...(await body(c, contact.extend(given))), organizationId: param(c, "id") }), 201));
+w.post("/contacts", async (c) => c.json(await directory.createContact(cx(c), await body(c, contact.extend({ ...given, organizationId: uuid.nullish() }))), 201));
+w.patch("/contacts/:id", async (c) => ok(c, directory.updateContact(cx(c), param(c, "id"), await body(c, contact.extend({ organizationId: uuid.nullable().optional() })))));
 w.delete("/contacts/:id", (c) => ok(c, directory.deleteContact(cx(c), param(c, "id"))));
 
-w.get("/ai", async (c) => c.json(await readAiSettings(cx(c))));
-w.post("/ai/models", async (c) => { const input = await body(c, z.object({ provider, apiKey })); return c.json(await listModels(cx(c), input.provider, input.apiKey)); });
-w.put("/ai", async (c) => ok(c, saveAiSettings(cx(c), await body(c, z.object({ provider, model, apiKey: apiKey.optional() })))));
-w.delete("/ai", (c) => ok(c, deleteAiSettings(cx(c))));
+const provider = z.string().max(40);
+w.get("/ai", async (c) => c.json(await providers.readAiSettings(cx(c))));
+w.post("/ai/models", async (c) => { const input = await body(c, z.object({ provider, apiKey })); return c.json(await providers.listModels(cx(c), input.provider, input.apiKey)); });
+w.put("/ai", async (c) => ok(c, providers.saveAiSettings(cx(c), await body(c, z.object({ provider, model, apiKey: apiKey.optional() })))));
+w.delete("/ai", (c) => ok(c, providers.deleteAiSettings(cx(c))));
 w.post("/ai/ask", async (c) => {
-  const input = await body(c, z.object({ boardId: uuid.optional(), turns: z.array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().min(1).max(20_000) })).min(1).max(20) }));
-  if (input.turns.at(-1)?.role !== "user") throw new AppError("invalid");
-  return c.json({ answer: await ask(cx(c), input.turns, { ...(await preferences(cx(c).userId)), boardId: input.boardId }) });
+  const input = await body(c, z.object({
+    boardId: uuid.optional(), provider: uuid.or(z.enum(["chatgpt", "usual"])).optional(), /** The conversation it belongs to, new or known. */ talk: uuid.optional(), question: z.string().trim().min(1).max(4000).optional(),
+    /** Phones up to 1.0 send the whole conversation, which is then kept nowhere. */
+    turns: z.array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().min(1).max(20_000) })).min(1).max(20).optional(),
+  }));
+  const scope = { ...(await preferences(cx(c).userId)), boardId: input.boardId };
+  if (input.talk && input.question) return c.json({ answer: await talks.askInTalk(cx(c), input.talk, input.question, scope, input.provider) });
+  if (input.turns?.at(-1)?.role !== "user") throw new AppError("invalid");
+  return c.json({ answer: await ask(cx(c), input.turns, scope, undefined, input.provider) });
 });
+w.get("/ai/talks", async (c) => c.json({ talks: await talks.listTalks(cx(c)) }));
+w.get("/ai/talks/:id", async (c) => c.json(await talks.getTalk(cx(c), param(c, "id"))));
+w.delete("/ai/talks/:id", (c) => ok(c, talks.deleteTalk(cx(c), param(c, "id"))));
 api.route("/w/:ws", w);
 
 export default api;

@@ -2,6 +2,7 @@ import { Ban, Copy, Ellipsis, Flag, KeyRound, LayoutGrid, Plus, Sparkles, Trash2
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
+import { WORKSPACE_PRESETS } from "../../lib/ai-presets";
 import { api, get, type ApiKey, type Invite } from "../api";
 import { errorText, useLocale, useMe, usePath, useS, useSend, useSetPrefs, useWs } from "../data";
 import { Avatar, Confirm, Dialog, DialogHead, Field, Icon, IconButton, MenuItem, MenuLine, Popover, Segmented, Select, Swatches } from "../parts/base";
@@ -21,7 +22,7 @@ export function SettingsView({ section }: { section?: string }) {
   return (
     <>
       <Head title={s.settings} />
-      <div className="grid gap-6 px-4 pb-12 md:grid-cols-[12rem_minmax(0,40rem)] md:gap-10 md:px-6">
+      <div className="grid gap-6 px-2.5 pb-12 md:grid-cols-[12rem_minmax(0,40rem)] md:gap-10 md:px-6">
         <Sections label={s.settings} current={current} items={SECTIONS.map((key) => ({ key, href: path(`/settings/${key}`), icon: names[key][1], name: names[key][0] }))} />
         <div className="min-w-0 space-y-10">{current === "general" ? <General /> : current === "members" ? <Members /> : current === "ai" ? <Ai /> : <Keys />}</div>
       </div>
@@ -203,12 +204,10 @@ function Members() {
   );
 }
 
-export const PROVIDERS = { anthropic: "Claude (Anthropic)", openai: "OpenAI", huggingface: "Hugging Face" } as const;
-export type Provider = keyof typeof PROVIDERS;
-export const firstModel = (provider: Provider) => (provider === "anthropic" ? "claude-opus-5-6" : "");
+const firstModel = (provider: string) => WORKSPACE_PRESETS.find((preset) => preset.id === provider)?.model ?? "";
 
 /** The key and the model of a provider. A key that is already saved is never shown, only used until a new one is typed. */
-export function KeyAndModel({ saved, savedHint, apiKey, onKey, model, onModel, load }: { saved: boolean; savedHint: string; apiKey: string; onKey: (value: string) => void; model: string; onModel: (value: string) => void; /** Asks the provider; null while there is no key to ask with. */ load: (() => Promise<string[]>) | null }) {
+function KeyAndModel({ saved, savedHint, apiKey, onKey, model, onModel, load }: { saved: boolean; savedHint: string; apiKey: string; onKey: (value: string) => void; model: string; onModel: (value: string) => void; /** Asks the provider; null while there is no key to ask with. */ load: (() => Promise<string[]>) | null }) {
   const s = useS();
   const [models, setModels] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -227,8 +226,8 @@ function Ai() {
   const send = useSend();
   const client = useQueryClient();
   // The connection of the whole server serves this workspace until it has its own.
-  const own = ws.ai && !ws.ai.shared ? ws.ai : null;
-  const [provider, setProvider] = useState<Provider>(own?.provider ?? "anthropic");
+  const own = ws.ai && !ws.ai.shared && ws.ai.provider !== "chatgpt" ? ws.ai : null;
+  const [provider, setProvider] = useState(own?.provider ?? "anthropic");
   const [apiKey, setApiKey] = useState("");
   const [model, setModel] = useState(own?.model ?? firstModel("anthropic"));
   const [busy, setBusy] = useState(false);
@@ -239,7 +238,7 @@ function Ai() {
     <Part title={s.ai} hint={s.aiIntro} action={ws.ai && <span className="shrink-0 rounded-selector bg-success/12 px-2 py-1 text-sm font-medium text-success">{s.aiReady(ws.ai.model)}</span>}>
       {ws.ai?.shared && <p className="mb-4 max-w-prose text-sm">{s.aiShared(ws.ai.model)}</p>}
       <form className="space-y-4" onSubmit={async (event) => { event.preventDefault(); setBusy(true); if (await send("PUT", "/ai", { provider, model, ...(apiKey ? { apiKey } : {}) })) { setApiKey(""); await refresh(); toast({ text: s.saved }); } setBusy(false); }}>
-        <Field label={s.provider}><Select className="w-full" value={provider} onChange={(event) => { const next = event.target.value as Provider; setProvider(next); setModel(next === own?.provider ? own.model : firstModel(next)); }}>{Object.entries(PROVIDERS).map(([key, name]) => <option key={key} value={key}>{name}</option>)}</Select></Field>
+        <Field label={s.provider}><Select className="w-full" value={provider} onChange={(event) => { const next = event.target.value; setProvider(next); setModel(next === own?.provider ? own.model : firstModel(next)); }}>{WORKSPACE_PRESETS.map((preset) => <option key={preset.id} value={preset.id}>{preset.name}</option>)}</Select></Field>
         <KeyAndModel key={provider} saved={saved} savedHint={s.keyKept} apiKey={apiKey} onKey={setApiKey} model={model} onModel={setModel} load={apiKey.length < 8 ? null : () => api<string[]>("POST", `/w/${id}/ai/models`, { provider, apiKey })} />
         <div className="flex justify-between"><button className="btn btn-primary" disabled={busy || !model || (!saved && !apiKey)}>{s.save}</button>{own && <button type="button" className="btn btn-ghost text-error" onClick={async () => { await send("DELETE", "/ai"); void refresh(); }}>{s.aiOff}</button>}</div>
       </form>

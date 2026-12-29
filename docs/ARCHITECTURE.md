@@ -36,7 +36,7 @@ Postgres through Drizzle and `PGURL`. Schema: `src/server/db/schema.ts`; migrati
 Clients ask `GET /api/w/:ws/sync?since=<seq>` every few seconds while visible and fetch again only what changed. Moves and edits show at once and go back, with a message, when the server refuses them.
 
 ## Files
-`STORAGE_DRIVER=s3|local`, same steps for the client: announce, `PUT` to the returned address, confirm. With S3 the file goes straight to the bucket, which avoids Vercel's body limit. Downloads are checked by the API first. Deleted files wait in `trashed_files` until the storage confirms.
+`STORAGE_DRIVER=s3|local`, same steps for the client: announce, `PUT` to the returned address, confirm. With S3 the file goes straight to the bucket, which avoids Vercel's body limit. Downloads are checked by the API first. Deleted files wait in `trashed_files` until the storage confirms. A file belongs to a card or only to the workspace. The text of PDF, Office and plain text files is kept beside the row (`server/text.ts`), for the search and the assistant.
 
 ## Notifications and reminders
 A notification row is also the outbox: `dispatchOutbox()` sends its e-mail (Resend) and push (FCM HTTP v1), and tries again after a failure. A tap opens the card on the right server and account.
@@ -48,7 +48,7 @@ Reminders and cleaning run in `services/reminders.ts`:
 ## AI
 One registry of tools (`server/ai/tools.ts`) serves both ways in:
 - **MCP**: stateless Streamable HTTP at `/api/mcp`. Read: `list_boards`, `search_cards`, `get_card`, `recent_activity`, `summary`. With a write key also `create_card`, `move_card`, `add_comment`.
-- **In the app**: the workspace's own Claude, OpenAI or Hugging Face key, encrypted with AES-256-GCM under `APP_SECRET`. Read tools only, limited to what the person asking may see. `@Panok` in a comment is answered under the same card.
+- **In the app**: the workspace's own provider, one of the server's (`ai_providers`) or the person's own ChatGPT plan; `lib/ai-presets.ts` lists the known ones. Keys are encrypted with AES-256-GCM under `APP_SECRET`. Read tools only, limited to what the person asking may see. Questions are kept as conversations in `talks`, seen only by the person who asked. `@Panok` in a comment is answered under the same card.
 
 ## Phone
 Flutter without a state library: `Session` holds one signed-in account, its cached resources and its optimistic changes; `Accounts` holds several servers side by side. Tokens are in the platform's secure storage. Answers are kept on disk, so the app opens with the last known state when offline. Firebase options come from `--dart-define-from-file`; without them the app builds and runs, without push.

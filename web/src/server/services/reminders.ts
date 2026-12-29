@@ -3,7 +3,7 @@ import { db, t } from "../db";
 import { fault } from "../faults";
 import { mutate } from "./mutation";
 import { dispatchOutbox } from "./outbox";
-import { emptyTrash, sweepUploads } from "./files";
+import { emptyTrash, readFiles, sweepUploads } from "./files";
 
 const isDue = and(lt(t.cards.remindAt, sql`now()`), sql`${t.cards.remindedFor} is distinct from ${t.cards.remindAt}`, isNull(t.cards.archivedAt),
   sql`exists (select 1 from columns k join boards b on b.id = k.board_id where k.id = ${t.cards.columnId} and k.kind = 'normal' and b.archived_at is null)`);
@@ -48,6 +48,7 @@ export async function runMaintenance() {
   await db.delete(t.reports).where(lt(t.reports.resolvedAt, sql`now() - interval '180 days'`));
   await sweepUploads();
   await emptyTrash();
+  await readFiles(undefined, 100);
   return { reminders, delivered };
 }
 

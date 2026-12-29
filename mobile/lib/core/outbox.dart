@@ -15,7 +15,7 @@ class SyncedApi extends Api {
 
   static const patience = Duration(seconds: 10), _rest = Duration(seconds: 4), _tries = 8;
   /// Changes the server takes twice without harm, so one whose answer was lost can be sent again. Files and invitations need the connection.
-  static final _canWait = RegExp(r'^/w/[^/]+/?(POST/(cards(/[^/]+/(move|subtasks|comments))?|boards(/[^/]+/columns)?|labels|organizations(/[^/]+/contacts)?)'
+  static final _canWait = RegExp(r'^/w/[^/]+/?(POST/(cards(/[^/]+/(move|subtasks|comments))?|boards(/[^/]+/columns)?|labels|contacts|organizations(/[^/]+/contacts)?)'
       r'|PATCH(/(boards/[^/]+(/columns/[^/]+)?|cards/[^/]+(/(subtasks|comments)/[^/]+)?|(organizations|contacts)/[^/]+))?'
       r'|DELETE/(boards/[^/]+/columns/[^/]+|cards/[^/]+(/(subtasks|comments)/[^/]+)?|(organizations|contacts)/[^/]+))$');
 

@@ -80,7 +80,7 @@ export function WsProvider({ ws, children }: { ws: Workspace; children: ReactNod
       const news = await get<{ seq: number; resync: boolean; workspace: boolean; boardIds: string[]; cardIds: string[] }>(`/w/${id}/sync?since=${seq.current}`);
       if (news.seq === seq.current) return;
       seq.current = news.seq;
-      const stale: unknown[][] = [["cards", id], ["home", id], ["activity", id], ["notifications"]];
+      const stale: unknown[][] = [["cards", id], ["home", id], ["activity", id], ["files", id], ["notifications"]];
       if (news.workspace || news.resync) stale.push(["ws", id]);
       if (news.resync) stale.push(["card", id]); else stale.push(...news.cardIds.map((card) => ["card", id, card]));
       await Promise.all(stale.map((queryKey) => client.invalidateQueries({ queryKey })));
@@ -143,14 +143,14 @@ export function useNow() {
 }
 
 /* ---- reading --------------------------------------------------------------- */
-export type Filter = { q?: string; who?: string[]; label?: string[]; org?: string[]; due?: string; involved?: string; status?: string; sort?: string; boardIds?: string[]; archived?: boolean; limit?: number; dueFrom?: string; dueTo?: string };
+export type Filter = { q?: string; ids?: string[]; who?: string[]; label?: string[]; org?: string[]; due?: string; involved?: string; status?: string; sort?: string; boardIds?: string[]; archived?: boolean; limit?: number; dueFrom?: string; dueTo?: string };
 function toQuery(filter: Filter) {
   const params = new URLSearchParams();
   const set = (key: string, value: string | string[] | number | boolean | undefined) => {
     const text = Array.isArray(value) ? value.join(",") : value;
     if (text !== undefined && text !== "" && text !== false) params.set(key, String(text));
   };
-  set("q", filter.q?.trim()); set("assigneeIds", filter.who); set("labelIds", filter.label); set("organizationIds", filter.org); set("due", filter.due);
+  set("q", filter.q?.trim()); set("ids", filter.ids); set("assigneeIds", filter.who); set("labelIds", filter.label); set("organizationIds", filter.org); set("due", filter.due);
   set("involvedId", filter.involved); set("status", filter.status); set("sort", filter.sort); set("boardIds", filter.boardIds); set("archived", filter.archived); set("limit", filter.limit);
   set("dueFrom", filter.dueFrom); set("dueTo", filter.dueTo);
   return params.toString();
@@ -227,7 +227,7 @@ export function useOpenCard() {
 function editLists(ws: string, edit: (cards: Card[]) => Card[]) {
   queryClient.setQueriesData<CardList>({ queryKey: ["cards", ws] }, (old) => old && { ...old, cards: edit(old.cards) });
   queryClient.setQueriesData<Home>({ queryKey: ["home", ws] }, (old) => old && {
-    ...old, assigned: edit(old.assigned), overdue: edit(old.overdue), unassigned: edit(old.unassigned), stale: edit(old.stale), following: edit(old.following),
+    ...old, open: edit(old.open), assigned: edit(old.assigned), overdue: edit(old.overdue), unassigned: edit(old.unassigned), stale: edit(old.stale), following: edit(old.following),
   });
 }
 

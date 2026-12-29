@@ -1,13 +1,13 @@
 import { AlignLeft, Archive, ArchiveRestore, Building2, CalendarClock, ChevronDown, Ellipsis, Eye, EyeOff, GripVertical, Link as LinkIcon, ListChecks, MapPin, MessageSquare, Phone, Plus, Tag, Trash2, User, UserPlus, X, Mail } from "lucide";
 import { monitorForElements } from "@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError, type CardDetail } from "../api";
 import { queryClient, useCard, useCardActions, useLocale, useMarkRead, useMe, useOpenCard, useS, useSend, useWs, errorText } from "../data";
-import { Avatar, Avatars, Bone, Confirm, Dialog, Empty, Grow, Icon, IconButton, MenuItem, MenuLine, Popover } from "../parts/base";
+import { Avatar, Avatars, Bone, Confirm, Dialog, Empty, Grow, Icon, IconButton, MenuItem, MenuLine, Popover, useLeave, useUnsaved } from "../parts/base";
 import { DoneRing, DueChip, LabelChips, mapsLink } from "../parts/card";
 import { ago, dueText, isLate } from "../parts/dates";
 import { Markdown } from "../parts/markdown";
-import { ColumnOptions, DateForm, LabelOptions, OrganizationOptions, Options, PeopleOptions } from "../parts/pickers";
+import { ColumnOptions, DateForm, ContactOptions, LabelOptions, OrganizationOptions, PeopleOptions } from "../parts/pickers";
 import { dropBefore, useSortable } from "../parts/sortable";
 import { Unsaved } from "../parts/unsaved";
 import { toast } from "../parts/toast";
@@ -45,8 +45,9 @@ function Opened({ card, close, waiting, onAsked }: { card: CardDetail; close: ()
   const { ws, board, column, member, id: wsId } = useWs();
   const { patch, choose, move } = useCardActions();
   const send = useSend();
+  const leave = useLeave();
   const area = useRef<HTMLDivElement>(null);
-  const { busy, upload } = useUploads(card.id);
+  const { busy, upload } = useUploads(`/cards/${card.id}/files`);
   const over = useFileDrop(area, upload);
   const [deleting, setDeleting] = useState(false);
   const here = board(card.boardId);
@@ -57,6 +58,8 @@ function Opened({ card, close, waiting, onAsked }: { card: CardDetail; close: ()
   const phone = contact?.phone || organization?.phone;
   const mail = contact?.email || organization?.email;
   const open = column(card.columnId)?.kind === "normal";
+  // Someone without an institution stays on the card when one is chosen.
+  const setOrganization = (organizationId: string | null) => void patch(card.id, { organizationId }, { organizationId, contactId: contact && (!contact.organizationId || contact.organizationId === organizationId) ? contact.id : null });
 
   return (
     <div ref={area} data-hue={here?.color} className="relative">
@@ -77,12 +80,12 @@ function Opened({ card, close, waiting, onAsked }: { card: CardDetail; close: ()
               : <MenuItem icon={<Icon of={Archive} />} onClick={async () => { shut(); if (await patch(card.id, { archived: true })) { close(); toast({ text: s.archivedToast, action: { label: s.undo, run: () => patch(card.id, { archived: false }) } }); } }}>{s.archive}</MenuItem>}
           </>}
         </Popover>
-        <IconButton of={X} label={s.close} onClick={close} />
+        <IconButton of={X} label={s.close} onClick={() => leave(close)} />
       </header>
       {card.archivedAt && <p className="flex flex-wrap items-center justify-between gap-2 bg-warning/12 px-5 py-2 text-sm">{s.archived}<button type="button" className="btn btn-sm" onClick={() => void patch(card.id, { archived: false })}>{s.restore}</button></p>}
 
       <div className="grid md:grid-cols-[minmax(0,1fr)_21rem]">
-        <div className="space-y-6 px-4 py-5 md:px-6">
+        <div className="space-y-6 px-2.5 py-5 md:px-6">
           <div className="flex gap-3">
             <DoneRing card={card} className="mt-1.5 !size-6" />
             <Title key={card.id} title={card.title} onSave={(title) => patch(card.id, { title }, { title })} />
@@ -114,14 +117,12 @@ function Opened({ card, close, waiting, onAsked }: { card: CardDetail; close: ()
           <section aria-label={s.organization} className="rounded-box border border-line">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 p-2">
               <Popover label={s.organization} button={(props) => <button type="button" className="flex min-h-9 min-w-0 items-center gap-2.5 rounded-field px-2 text-left font-medium hover:bg-base-200 max-md:min-h-11" {...props}><Icon of={Building2} className="text-muted" /><span className="truncate">{organization?.name ?? <span className="text-muted">{s.chooseOrganization}</span>}</span></button>}>
-                {(shut) => <OrganizationOptions chosen={card.organizationId} onChoose={(organizationId) => { shut(); void patch(card.id, { organizationId }, { organizationId, contactId: null }); }}
-                  onCreate={async (name) => { shut(); const made = await send<{ id: string }>("POST", "/organizations", { name }); if (made) void patch(card.id, { organizationId: made.id }, { organizationId: made.id, contactId: null }); }} />}
+                {(shut) => <OrganizationOptions chosen={card.organizationId} onChoose={(organizationId) => { shut(); setOrganization(organizationId); }}
+                  onCreate={async (name) => { shut(); const made = await send<{ id: string }>("POST", "/organizations", { name }); if (made) setOrganization(made.id); }} />}
               </Popover>
-              {organization && <Popover label={s.contact} button={(props) => <button type="button" className="flex min-h-9 min-w-0 items-center gap-2 rounded-field px-2 text-left hover:bg-base-200 max-md:min-h-11" {...props}><Icon of={User} size={16} className="text-muted" /><span className="truncate">{contact ? <>{contact.name}{contact.title && <span className="text-muted">, {contact.title}</span>}</> : <span className="text-muted">{s.chooseContact}</span>}</span></button>}>
-                {(shut) => <Options title={s.contact} chosen={card.contactId ? [card.contactId] : []} options={ws.contacts.filter((item) => item.organizationId === organization.id).map((item) => ({ id: item.id, text: item.name, icon: <Avatar {...item} /> }))}
-                  onToggle={(contactId) => { shut(); const next = contactId === card.contactId ? null : contactId; void patch(card.id, { contactId: next }, { contactId: next }); }}
-                  onCreate={async (name) => { shut(); const made = await send<{ id: string }>("POST", `/organizations/${organization.id}/contacts`, { name }); if (made) void patch(card.id, { contactId: made.id }, { contactId: made.id }); }} />}
-              </Popover>}
+              <Popover label={s.contact} button={(props) => <button type="button" className="flex min-h-9 min-w-0 items-center gap-2 rounded-field px-2 text-left hover:bg-base-200 max-md:min-h-11" {...props}><Icon of={User} size={16} className="text-muted" /><span className="truncate">{contact ? <>{contact.name}{contact.title && <span className="text-muted">, {contact.title}</span>}</> : <span className="text-muted">{s.chooseContact}</span>}</span></button>}>
+                {(shut) => <ContactOptions organizationId={card.organizationId} chosen={card.contactId} onChoose={(person) => { shut(); void patch(card.id, { contactId: person?.id ?? null }, { contactId: person?.id ?? null, organizationId: person?.organizationId ?? card.organizationId }); }} />}
+              </Popover>
               <span className="flex-1" />
               {phone && <a className="btn btn-sm max-md:btn-md" href={`tel:${phone.replace(/[^\d+]/g, "")}`}><Icon of={Phone} size={16} />{s.call}</a>}
               {mail && <a className="btn btn-ghost btn-square btn-sm max-md:btn-md" href={`mailto:${mail}`} aria-label={`${s.email}: ${mail}`} title={mail}><Icon of={Mail} size={16} /></a>}
@@ -151,34 +152,59 @@ function Title({ title, onSave }: { title: string; onSave: (title: string) => Pr
     className="-mx-1.5 rounded-field bg-transparent px-1.5 py-0.5 text-xl leading-7 font-semibold hover:bg-base-200 focus:bg-base-100" /></h2>;
 }
 
-/** Saved against the text the writer started from. If a colleague was quicker, both texts stay in view until someone decides. */
+/** Saves itself when the writer moves on, against the text they started from. If a colleague was quicker, both texts stay in view until someone decides. */
 function Description({ text, cardId }: { text: string; cardId: string }) {
   const s = useS();
   const { id, sync } = useWs();
   const [draft, edit] = useState<string | null>(null);
-  const base = useRef(text);
   const [theirs, setTheirs] = useState<string | null>(null);
-  const setDraft = (next: string | null) => { if (draft === null || next === null) { base.current = text; setTheirs(null); } edit(next); };
-  const save = async () => {
-    if (draft === null) return;
-    if (draft !== base.current) try {
-      await api("PATCH", `/w/${id}/cards/${cardId}`, { description: draft, descriptionWas: base.current });
-      queryClient.setQueryData<CardDetail>(["card", id, cardId], (old) => old && { ...old, description: draft });
+  const box = useRef<HTMLTextAreaElement>(null);
+  const base = useRef(text);
+  const running = useRef<Promise<boolean> | null>(null);
+  const gone = useRef(false);
+  /** Already told: closing after that is meant. */
+  const failed = useRef(false);
+  // What a save under way must know, however often the screen was drawn since it began.
+  const live = useRef({ draft, theirs });
+  live.current = { draft, theirs };
+  const setDraft = (next: string | null) => { if (draft === null || next === null) { base.current = text; setTheirs(null); } live.current.draft = next; failed.current = false; edit(next); };
+  const write = async () => {
+    while (live.current.draft !== null && live.current.draft !== base.current) {
+      const sent = live.current.draft;
+      try { await api("PATCH", `/w/${id}/cards/${cardId}`, { description: sent, descriptionWas: base.current }); } catch (error) {
+        failed.current = true;
+        const conflict = error instanceof ApiError && error.code === "conflict";
+        if (conflict) { base.current = (error.details as { description: string }).description; setTheirs(base.current); }
+        // The field is no longer there to show it: the words are handed back.
+        if (gone.current) toast({ text: `${s.description}: ${s.notSaved}`, tone: "error", action: { label: s.copy, run: () => navigator.clipboard.writeText(sent) } });
+        else if (!conflict) toast({ text: errorText(s, error), tone: "error" });
+        return false;
+      }
+      base.current = sent;
+      setTheirs(null);
+      queryClient.setQueryData<CardDetail>(["card", id, cardId], (old) => old && { ...old, description: sent });
       void sync();
-    } catch (error) {
-      if (error instanceof ApiError && error.code === "conflict") { base.current = (error.details as { description: string }).description; setTheirs(base.current); return; }
-      return toast({ text: errorText(s, error), tone: "error" });
     }
-    setDraft(null);
+    return true;
   };
+  const save = () => (running.current ??= write().finally(() => { running.current = null; }));
+  const done = async () => { if (await save()) setDraft(null); };
+  // Over a colleague's text only on purpose, never by leaving the field.
+  const rest = async () => theirs === null && save();
+  useUnsaved(draft !== null && draft !== base.current, rest);
+  const last = useRef(save);
+  last.current = save;
+  useLayoutEffect(() => { gone.current = false; return () => { gone.current = true; if (!failed.current) void last.current(); }; }, []);
   return (
     <section aria-label={s.description}>
       <header className="mb-2 flex items-center justify-between"><h3 className="flex items-center gap-2 font-semibold"><Icon of={AlignLeft} className="text-muted" />{s.description}</h3>{text && draft === null && <button type="button" className="btn btn-ghost btn-sm max-md:btn-md" onClick={() => setDraft(text)}>{s.edit}</button>}</header>
       {draft !== null ? <div>
-        <Grow autoFocus value={draft} aria-label={s.description} placeholder={s.descriptionHint} className="textarea min-h-32 text-sm max-md:text-base" onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={(event) => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) void save(); if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); if (draft === text) setDraft(null); } }} />
+        <Grow inputRef={box} autoFocus value={draft} aria-label={s.description} placeholder={s.descriptionHint} maxLength={50_000} className="textarea min-h-32 text-sm max-md:text-base" onChange={(event) => setDraft(event.target.value)}
+          // Closed a moment later: what was pressed to leave the field must not move from under the finger. Another window in front is not leaving.
+          onBlur={() => void rest().then((ok) => { if (ok) setTimeout(() => { if (!gone.current && document.activeElement !== box.current && live.current.draft === base.current) setDraft(null); }, 250); })}
+          onKeyDown={(event) => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) void done(); if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); if (draft === base.current) setDraft(null); } }} />
         {theirs !== null && <div role="alert" className="mt-2 space-y-2 rounded-box bg-warning/12 p-3 text-sm"><p className="font-medium">{s.descriptionConflict}</p><p className="text-xs font-medium text-muted">{s.theirText}</p><Markdown text={theirs || "–"} className="max-h-40 overflow-y-auto" /></div>}
-        <div className="mt-2 flex gap-2"><button type="button" className="btn btn-primary btn-sm max-md:btn-md" onClick={() => void save()}>{theirs === null ? s.save : s.saveMine}</button><button type="button" className="btn btn-ghost btn-sm max-md:btn-md" onClick={() => { if (theirs !== null) void sync(); setDraft(null); }}>{theirs === null ? s.cancel : s.useTheirs}</button></div>
+        <div className="mt-2 flex gap-2" onMouseDown={(event) => event.preventDefault()}><button type="button" className="btn btn-primary btn-sm max-md:btn-md" onClick={() => void done()}>{theirs === null ? s.save : s.saveMine}</button><button type="button" className="btn btn-ghost btn-sm max-md:btn-md" onClick={() => { if (theirs !== null) void sync(); setDraft(null); }}>{theirs === null ? s.cancel : s.useTheirs}</button></div>
       </div> : text ? <Markdown text={text} className="max-w-[70ch] text-sm" />
         : <button type="button" className="w-full rounded-box bg-base-200 px-3 py-3 text-left text-sm text-muted hover:bg-base-300/70" onClick={() => setDraft("")}>{s.descriptionHint}</button>}
     </section>
@@ -191,6 +217,7 @@ function Subtasks({ card }: { card: CardDetail }) {
   const send = useSend();
   const [title, setTitle] = useState("");
   const [unsaved, setUnsaved] = useState<{ key: string; text: string }[]>([]);
+  useUnsaved(!!title.trim() || unsaved.length > 0);
   const add = async (text: string) => { if (!(await send("POST", `/cards/${card.id}/subtasks`, { title: text }))) setUnsaved((old) => [...old, { key: crypto.randomUUID(), text }]); };
   const done = card.subtasks.filter((item) => item.doneAt).length;
   const order = card.subtasks.map((item) => item.id);

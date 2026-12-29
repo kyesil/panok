@@ -3,7 +3,7 @@ import { createContext, useContext, type ReactNode } from "react";
 import { useS } from "../data";
 import { Icon, IconButton } from "../parts/base";
 
-export type Shell = { newCard: (options?: { day?: string; organizationId?: string }) => void; search: () => void; ask: () => void; account: ReactNode };
+export type Shell = { newCard: (options?: { day?: string; organizationId?: string }) => void; search: () => void; newBoard: () => void; account: ReactNode; /** The workspace's name, which opens the others. */ switcher: ReactNode };
 export const ShellContext = createContext<Shell>(null as unknown as Shell);
 export const useShell = () => useContext(ShellContext);
 
@@ -12,7 +12,7 @@ export function Head({ title, children, before, tools, action }: { title: ReactN
   const s = useS();
   const { newCard, search, account } = useShell();
   return (
-    <header className="space-y-3 px-4 pt-4 pb-3 max-md:pt-[calc(.75rem+env(safe-area-inset-top))] md:px-6">
+    <header className="space-y-3 px-2.5 pt-4 pb-3 max-md:space-y-1.5 max-md:pb-1.5 max-md:pt-[calc(.375rem+env(safe-area-inset-top))] md:px-6">
       <div className="flex min-h-9 items-center gap-2">
         {before}
         <h1 className="min-w-0 truncate text-xl font-semibold tracking-[-.01em]">{title}</h1>

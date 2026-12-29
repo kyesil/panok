@@ -1,5 +1,5 @@
 import { ChevronDown, X, type IconNode } from "lucide";
-import { createElement, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentProps, type ReactNode } from "react";
+import { createContext, createElement, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type ComponentProps, type ReactNode } from "react";
 import { useS } from "../data";
 
 export function Icon({ of, size = 18, className = "" }: { of: IconNode; size?: number; className?: string }) {
@@ -78,7 +78,7 @@ export function Popover({ button, children, width = 264, align = "start", label 
       {button({ popoverTarget: id, "aria-expanded": open, "aria-haspopup": "dialog" })}
       <div ref={panel} id={id} popover="auto" role="dialog" aria-label={label} onToggle={(event) => { if (event.target === event.currentTarget) setOpen(event.newState === "open"); }}
         onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }}
-        className="fixed m-0 overflow-y-auto overscroll-contain rounded-box bg-base-100 p-0 text-sm text-base-content shadow-float outline-1 outline-line"
+        className="fixed m-0 overflow-y-auto overscroll-contain rounded-box bg-base-100 p-0 text-sm font-normal tracking-normal whitespace-normal text-base-content shadow-float outline-1 outline-line"
         style={{ width: `min(${width}px, calc(100vw - 16px))`, left: place?.left ?? 0, top: place?.top ?? 0, maxHeight: place?.maxHeight, opacity: place ? 1 : 0 }}>
         {open && <div className="p-1.5">{children(() => panel.current?.hidePopover())}</div>}
       </div>
@@ -97,10 +97,43 @@ export function MenuItem({ icon, children, onClick, active, tone, hint, ...rest 
 export const MenuTitle = ({ children }: { children: ReactNode }) => <h3 className="px-2.5 pt-2 pb-1 text-xs font-medium text-muted">{children}</h3>;
 export const MenuLine = () => <hr className="mx-1 my-1.5 border-line" />;
 
+type Held = { dirty: boolean; save?: () => Promise<boolean> };
+const LeaveContext = createContext<{ hold: (held: { current: Held }) => () => void; leave: (then: () => void) => void } | null>(null);
+
+/** Keeps a dialog from closing over something typed. `save` is tried first; without it, or when it fails, the person is asked. */
+export function useUnsaved(dirty: boolean, save?: () => Promise<boolean>) {
+  const dialog = useContext(LeaveContext);
+  const held = useRef<Held>({ dirty, save });
+  held.current = { dirty, save };
+  useEffect(() => dialog?.hold(held), [dialog?.hold]);
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    addEventListener("beforeunload", warn);
+    return () => removeEventListener("beforeunload", warn);
+  }, [dirty]);
+}
+/** The same, for a form that draws the dialog itself: it stands inside, so the dialog knows of it. */
+export function KeepOpen({ dirty }: { dirty: boolean }) { useUnsaved(dirty); return null; }
+/** Closes the dialog around it the careful way. */
+export function useLeave() {
+  const dialog = useContext(LeaveContext);
+  return useCallback((then: () => void) => (dialog ? dialog.leave(then) : then()), [dialog]);
+}
+
 /** The browser's own modal: focus stays inside and returns afterwards. `sheet` fills a phone's screen. */
 export function Dialog({ onClose, children, label, size = "max-w-md", sheet = false }: { onClose: () => void; children: ReactNode; label: string; size?: string; sheet?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   const pressed = useRef(false);
+  const s = useS();
+  const held = useRef(new Set<{ current: Held }>());
+  const [asking, setAsking] = useState<{ go: () => void } | null>(null);
+  const hold = useCallback((item: { current: Held }) => { held.current.add(item); return () => { held.current.delete(item); }; }, []);
+  const leave = useCallback(async (then: () => void) => {
+    const kept = await Promise.all([...held.current].filter((item) => item.current.dirty).map(async (item) => !(await item.current.save?.())));
+    if (kept.includes(true)) setAsking({ go: then }); else then();
+  }, []);
+  const context = useMemo(() => ({ hold, leave }), [hold, leave]);
   // The contents come in once the dialog is open: a field in a closed dialog cannot take the focus.
   const [shown, setShown] = useState(false);
   useLayoutEffect(() => {
@@ -112,21 +145,23 @@ export function Dialog({ onClose, children, label, size = "max-w-md", sheet = fa
     return () => { document.documentElement.style.overflow = ""; dialog.close(); (before?.isConnected ? before : document.getElementById("main"))?.focus({ preventScroll: true }); };
   }, []);
   return (
-    <dialog ref={ref} aria-label={label} onCancel={(event) => { if (event.target !== ref.current) return; event.preventDefault(); onClose(); }}
+    <dialog ref={ref} aria-label={label} onCancel={(event) => { if (event.target !== ref.current) return; event.preventDefault(); void leave(onClose); }}
       onPointerDown={(event) => { pressed.current = event.target === ref.current; }}
-      onClick={(event) => { if (event.target === ref.current && pressed.current) onClose(); }}
+      onClick={(event) => { if (event.target === ref.current && pressed.current) void leave(onClose); }}
       className={`dialog m-auto w-full outline-none ${size} max-h-none bg-transparent p-0 ${sheet ? "md:mt-[max(0px,calc(7vh-2rem))] max-md:m-0 max-md:h-dvh max-md:max-w-none" : "max-md:mb-0 max-md:max-w-none"} md:py-8`}>
-      <div className={`dialog-body relative bg-base-100 shadow-float ${sheet ? "rounded-2xl max-md:min-h-dvh max-md:rounded-none" : "rounded-2xl max-md:rounded-b-none max-md:pb-[env(safe-area-inset-bottom)]"}`}>{shown && children}</div>
+      <div className={`dialog-body relative bg-base-100 shadow-float ${sheet ? "rounded-2xl max-md:min-h-dvh max-md:rounded-none" : "rounded-2xl max-md:rounded-b-none max-md:pb-[env(safe-area-inset-bottom)]"}`}><LeaveContext value={context}>{shown && children}</LeaveContext></div>
+      {asking && <Confirm title={s.unsavedTitle} text={s.unsavedAsk} action={s.unsavedLeave} stay={s.unsavedStay} onYes={asking.go} onClose={() => setAsking(null)} />}
     </dialog>
   );
 }
 export function DialogHead({ title, onClose }: { title: string; onClose: () => void }) {
   const s = useS();
-  return <header className="flex items-center justify-between gap-4 px-5 pt-4 pb-2"><h2 className="text-lg font-semibold">{title}</h2><IconButton of={X} label={s.close} onClick={onClose} className="-mr-2" /></header>;
+  const leave = useLeave();
+  return <header className="flex items-center justify-between gap-4 px-5 pt-4 pb-2"><h2 className="text-lg font-semibold">{title}</h2><IconButton of={X} label={s.close} onClick={() => leave(onClose)} className="-mr-2" /></header>;
 }
 
 /** Asks before anything that cannot be undone. With `phrase`, the name must be typed. */
-export function Confirm({ title, text, action, phrase, onYes, onClose }: { title: string; text: string; action: string; phrase?: string; onYes: () => unknown; onClose: () => void }) {
+export function Confirm({ title, text, action, phrase, stay, onYes, onClose }: { title: string; text: string; action: string; phrase?: string; /** What not doing it is called, when "cancel" would be unclear. */ stay?: string; onYes: () => unknown; onClose: () => void }) {
   const s = useS();
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
@@ -137,7 +172,7 @@ export function Confirm({ title, text, action, phrase, onYes, onClose }: { title
         <p className="mt-2 text-muted">{text}</p>
         {phrase && <input autoFocus className="input mt-4 w-full" aria-label={text} value={typed} onChange={(event) => setTyped(event.target.value)} />}
         <div className="mt-5 flex justify-end gap-2">
-          <button type="button" className="btn btn-ghost" onClick={onClose}>{s.cancel}</button>
+          <button type="button" className="btn btn-ghost" autoFocus={!!stay} onClick={onClose}>{stay ?? s.cancel}</button>
           <button className="btn btn-error" disabled={busy || (!!phrase && typed.trim() !== phrase)}>{action}</button>
         </div>
       </form>
@@ -184,10 +219,12 @@ export function Swatches({ value, onChange, label }: { value: string; onChange: 
   );
 }
 
+/** Where the browser does it, measuring by hand would only make a scrolled page jump. */
+const sizesItself = typeof CSS !== "undefined" && CSS.supports("field-sizing", "content");
 /** Grows with its text. */
 export function Grow({ value, onChange, className = "", inputRef, ...rest }: { inputRef?: React.RefObject<HTMLTextAreaElement | null> } & ComponentProps<"textarea">) {
   const own = useRef<HTMLTextAreaElement>(null);
   const ref = inputRef ?? own;
-  useLayoutEffect(() => { const box = ref.current; if (!box) return; box.style.height = "0"; box.style.height = `${box.scrollHeight + 2}px`; }, [value]);
-  return <textarea ref={ref} rows={1} value={value} onChange={onChange} className={`block w-full resize-none overflow-hidden ${className}`} {...rest} />;
+  useLayoutEffect(() => { const box = ref.current; if (!box || sizesItself) return; box.style.height = "0"; box.style.height = `${box.scrollHeight + 2}px`; }, [value]);
+  return <textarea ref={ref} rows={1} value={value} onChange={onChange} className={`block w-full resize-none overflow-hidden [field-sizing:content] ${className}`} {...rest} />;
 }

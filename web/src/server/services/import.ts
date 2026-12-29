@@ -11,7 +11,7 @@ export type PhoneBook = {
   boards: { id: string; name: string; color: string; archived: boolean; columns: { id: string; name: string; kind: ColumnKind }[] }[];
   labels: { id: string; name: string; color: string }[];
   organizations: { id: string; name: string; kind: "municipality" | "company" | "other"; phone?: string | null; email?: string | null; address?: string | null; notes?: string | null; lat?: number | null; lng?: number | null }[];
-  contacts: { id: string; organizationId: string; name: string; title?: string | null; phone?: string | null; email?: string | null }[];
+  contacts: { id: string; organizationId: string | null; name: string; title?: string | null; phone?: string | null; email?: string | null }[];
   /** In board order. */
   cards: {
     id: string; number: number; columnId: string; title: string; description: string; startAt: Date | null; dueAt: Date | null; dueHasTime: boolean; remindMinutes: number | null;

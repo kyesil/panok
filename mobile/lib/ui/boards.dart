@@ -13,90 +13,87 @@ import 'filter.dart';
 import 'home.dart';
 import 'shell.dart';
 
-class BoardsView extends StatelessWidget {
+/// Opens on the board left last. Its name leads to the others.
+class BoardsView extends StatefulWidget {
   const BoardsView({super.key});
   @override
-  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-    Head(t('boards')),
-    Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 96), children: [
-      Tiles(children: [for (final board in ws.boards) Material(
-        color: context.hue(board.color).ground, borderRadius: BorderRadius.circular(12), clipBehavior: Clip.antiAlias,
-        child: InkWell(onTap: () => openBoard(board.id), child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(board.name, style: context.type.titleLarge!.copyWith(color: context.hue(board.color).ink)), const SizedBox(height: 18),
-          Text(board.columns.map((column) => column.name).join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis, style: context.type.bodyMedium!.copyWith(color: context.hue(board.color).ink)),
-        ]))),
-      )]),
-      const SizedBox(height: 10),
-      OutlinedButton.icon(onPressed: () => _create(context), icon: const Icon(LucideIcons.plus, size: 19), label: Text(t('newBoard'))),
-      if (ws.archivedBoards.isNotEmpty) ...[
-        Heading(t('archivedBoards')),
-        for (final board in ws.archivedBoards) ListTile(title: Text(board.name), trailing: TextButton(onPressed: () => send('PATCH', '/boards/${board.id}', {'archived': false}), child: Text(t('restoreBoard')))),
-      ],
-    ])),
-  ]);
-
-  Future<void> _create(BuildContext context) async {
-    final name = await askText(context, title: t('newBoard'), hint: t('boardName'), action: t('create'));
-    if (name == null) return;
-    final colors = hues.keys.toList();
-    final made = await send('POST', '/boards', {'name': name, 'color': colors[ws.boards.length % colors.length], 'locale': language});
-    if (made is Map) { await session.resource(session.base).refresh(); openBoard(made['id']); }
-  }
+  State<BoardsView> createState() => _BoardsViewState();
 }
 
-void openBoard(String id) => navigator.currentState!.push(MaterialPageRoute<void>(builder: (_) => BoardScreen(id)));
-
-class BoardScreen extends StatefulWidget {
-  const BoardScreen(this.id, {super.key});
-  final String id;
-  @override
-  State<BoardScreen> createState() => _BoardScreenState();
+Future<void> _createBoard(BuildContext context) async {
+  final name = await askText(context, title: t('newBoard'), hint: t('boardName'), action: t('create'));
+  if (name == null) return;
+  final colors = hues.keys.toList();
+  final made = await send('POST', '/boards', {'name': name, 'color': colors[ws.boards.length % colors.length], 'locale': language});
+  if (made is Map) { await session.resource(session.base).refresh(); openBoard(made['id']); }
 }
 
-class _BoardScreenState extends State<BoardScreen> {
-  late var _filter = CardFilter(boards: {widget.id}, status: 'all', sort: 'position');
+/// Shows a board in its tab, from wherever it was asked for.
+void openBoard(String id) {
+  if (session.prefs['board:${ws.id}'] != id) session.savePrefs({'board:${ws.id}': id}).ignore();
+  navigator.currentState!.popUntil((route) => route.isFirst);
+  tab.value = boardsTab;
+}
+
+Widget boardDot(BuildContext context, String? color, [double size = 14]) => Container(width: size, height: size, decoration: BoxDecoration(color: context.hue(color).dot, borderRadius: BorderRadius.circular(size * .3)));
+
+class _BoardsViewState extends State<BoardsView> {
+  /// Each board keeps its own filter while the app is open.
+  final _filters = <String, CardFilter>{};
+
+  void _choose(BuildContext context, String? now) => sheet<void>(context, title: t('boards'), builder: (inner) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    for (final board in ws.boards) ListTile(leading: boardDot(inner, board.color), title: Text(board.name), subtitle: Text(board.columns.map((column) => column.name).join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis), trailing: board.id == now ? const Icon(LucideIcons.check, size: 18) : null, onTap: () => openBoard(board.id)),
+    ListTile(leading: const Icon(LucideIcons.plus, size: 18), title: Text(t('newBoard')), onTap: () { Navigator.pop(inner); _createBoard(context); }),
+    if (ws.archivedBoards.isNotEmpty) ...[
+      Heading(t('archivedBoards')),
+      for (final board in ws.archivedBoards) ListTile(title: Text(board.name), trailing: TextButton(onPressed: () { Navigator.pop(inner); send('PATCH', '/boards/${board.id}', {'archived': false}); }, child: Text(t('restoreBoard')))),
+    ],
+  ]));
+
   @override
-  Widget build(BuildContext context) => ListenableBuilder(listenable: session, builder: (context, _) {
-    final board = ws.board(widget.id);
-    if (board == null) return Scaffold(appBar: AppBar(), body: Empty(t('errors.not_found')));
-    final list = session.prefs['view:${board.id}'] == 'list';
+  Widget build(BuildContext context) {
+    final board = lastBoard();
+    if (board == null) return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [Head(t('boards'), onTitle: ws.archivedBoards.isEmpty ? null : () => _choose(context, null)), Empty(t('noBoards'), action: t('newBoard'), onAction: () => _createBoard(context))]);
+    final list = session.prefs['view:${board.id}'] == 'list', wide = isWide(context);
+    final filter = _filters[board.id] ??= CardFilter(boards: {board.id}, status: 'all', sort: 'position');
     // The board itself is not a filter someone chose.
-    final shown = CardFilter(q: _filter.q, who: _filter.who, labels: _filter.labels, orgs: _filter.orgs, due: _filter.due, status: 'all', sort: _filter.sort);
-    return Scaffold(
-      appBar: AppBar(
-        title: Row(children: [Container(width: 12, height: 12, margin: const EdgeInsets.only(right: 10), decoration: BoxDecoration(color: context.hue(board.color).dot, borderRadius: BorderRadius.circular(4))), Expanded(child: Text(board.name, maxLines: 1, overflow: TextOverflow.ellipsis))]),
-        titleSpacing: 0,
-        actions: [
-          IconButton(tooltip: t(list ? 'board' : 'list'), icon: Icon(list ? LucideIcons.columns3 : LucideIcons.rows3), onPressed: () => session.savePrefs({'view:${board.id}': list ? 'board' : 'list'}).ignore()),
-          FilterButton(filter: shown, board: true, sorts: list, onChange: (next) => setState(() => _filter = next.copy(boards: {widget.id}))),
-          IconButton(tooltip: t('boardSettings'), icon: const Icon(LucideIcons.ellipsisVertical), onPressed: () => _settings(context, board)),
-        ],
-      ),
+    final shown = CardFilter(q: filter.q, who: filter.who, labels: filter.labels, orgs: filter.orgs, due: filter.due, status: 'all', sort: filter.sort);
+    void turn() => session.savePrefs({'view:${board.id}': list ? 'board' : 'list'}).ignore();
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Head(board.name, onTitle: () => _choose(context, board.id), place: false, search: wide, lead: Padding(padding: const EdgeInsets.only(right: 4), child: boardDot(context, board.color, 12)), tools: [
+        if (wide) IconButton(tooltip: t(list ? 'board' : 'list'), icon: Icon(list ? LucideIcons.columns3 : LucideIcons.rows3), onPressed: turn),
+        FilterButton(filter: shown, board: true, sorts: list, onChange: (next) => setState(() => _filters[board.id] = next.copy(boards: {board.id}))),
+        IconButton(tooltip: '${t('more')}: ${board.name}', icon: const Icon(LucideIcons.ellipsisVertical), onPressed: () => _settings(context, board, [
+          if (!wide) ListTile(leading: const Icon(LucideIcons.search, size: 20), title: Text(t('searchShort')), onTap: () { navigator.currentState!.pop(); openSearch(); }),
+          if (!wide) ListTile(leading: Icon(list ? LucideIcons.columns3 : LucideIcons.rows3, size: 20), title: Text(t(list ? 'board' : 'list')), onTap: () { navigator.currentState!.pop(); turn(); }),
+        ])),
+      ]),
       // On the board the order is the one people made by hand.
-      body: Watch((list ? _filter : _filter.copy(sort: 'position')).path(session.base, limit: 1000), builder: (context, data, item) {
+      Expanded(child: Watch(key: ValueKey(board.id), (list ? filter : filter.copy(sort: 'position')).path(session.base, limit: 1000), builder: (context, data, item) {
         final cards = (data['cards'] as List).cast<Json>().map(CardData.new).toList();
         if (list) {
-          return Reading(child: RefreshIndicator(onRefresh: item.refresh, child: ListView(padding: const EdgeInsets.only(bottom: 32), children: [
+          return Reading(width: 1080, child: RefreshIndicator(onRefresh: item.refresh, child: ListView(padding: const EdgeInsets.only(bottom: 76), children: [
             if (item.error != null) OfflineNote(item.error!),
             if (cards.isEmpty) Empty(t(shown.active > 0 ? 'noMatch' : 'emptyBoard')),
-            if (_filter.sort != 'position' && cards.isNotEmpty) ...[const SizedBox(height: 8), Panel(child: Lines([for (final card in cards) CardRow(card, board: false, key: ValueKey(card.id))]))]
+            if (filter.sort != 'position' && cards.isNotEmpty) ...[const SizedBox(height: 4), Panel(child: Lines([for (final card in cards) CardRow(card, board: false, key: ValueKey(card.id))]))]
             else for (final column in board.columns) if (cards.where((card) => card.columnId == column.id).toList() case final own when own.isNotEmpty) ...[
               Heading(column.name, count: own.length), Panel(child: Lines([for (final card in own) CardRow(card, column: false, key: ValueKey(card.id))])),
             ],
           ])));
         }
         return Kanban(board: board, cards: cards);
-      }),
-    );
-  });
+      })),
+    ]);
+  }
 
-  Future<void> _settings(BuildContext context, BoardData board) => sheet<void>(context, title: t('boardSettings'), builder: (inner) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-    Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 12), child: Wrap(spacing: 10, runSpacing: 10, children: [for (final color in hues.keys) Semantics(button: true, selected: color == board.color, label: '${t('color')}: $color', child: InkWell(
+  Future<void> _settings(BuildContext context, BoardData board, List<Widget> first) => sheet<void>(context, title: board.name, builder: (inner) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    ...first,
+    Padding(padding: const EdgeInsets.fromLTRB(8, 2, 8, 6), child: Wrap(spacing: 5, runSpacing: 5, children: [for (final color in hues.keys) Semantics(button: true, selected: color == board.color, label: '${t('color')}: $color', child: InkWell(
       customBorder: const CircleBorder(), onTap: () { Navigator.pop(inner); send('PATCH', '/boards/${board.id}', {'color': color}); },
       child: Container(width: 44, height: 44, decoration: BoxDecoration(color: context.hue(color).ground, shape: BoxShape.circle, border: Border.all(color: color == board.color ? context.colors.primary : context.shades.line, width: color == board.color ? 2.5 : 1)), child: Center(child: Container(width: 14, height: 14, decoration: BoxDecoration(color: context.hue(color).dot, borderRadius: BorderRadius.circular(4))))),
     ))])),
     ListTile(leading: const Icon(LucideIcons.pencil, size: 20), title: Text(t('boardName')), subtitle: Text(board.name), onTap: () async { final name = await askText(inner, title: t('boardName'), start: board.name); if (name != null) { if (inner.mounted) Navigator.pop(inner); await send('PATCH', '/boards/${board.id}', {'name': name}); } }),
-    ListTile(leading: const Icon(LucideIcons.archive, size: 20), title: Text(t('archiveBoard')), onTap: () async { Navigator.pop(inner); if (await send('PATCH', '/boards/${board.id}', {'archived': true}) != null) { navigator.currentState!.pop(); toast(t('saved'), action: t('undo'), run: () => send('PATCH', '/boards/${board.id}', {'archived': false})); } }),
+    ListTile(leading: const Icon(LucideIcons.archive, size: 20), title: Text(t('archiveBoard')), onTap: () async { Navigator.pop(inner); if (await send('PATCH', '/boards/${board.id}', {'archived': true}) != null) { toast(t('saved'), action: t('undo'), run: () => send('PATCH', '/boards/${board.id}', {'archived': false})); } }),
   ]));
 }
 
@@ -186,25 +183,25 @@ class _KanbanState extends State<Kanban> {
   Widget _board(BuildContext context) => PageView.builder(
     key: _area, controller: _pages, padEnds: false, itemCount: widget.board.columns.length + 1, onPageChanged: (page) => _page = page, clipBehavior: Clip.none,
     itemBuilder: (context, at) => _Alive(child: at == widget.board.columns.length
-      ? Padding(padding: const EdgeInsets.fromLTRB(12, 4, 8, 0), child: Align(alignment: Alignment.topCenter, child: OutlinedButton.icon(onPressed: () async { final name = await askText(context, title: t('addColumn'), hint: t('columnName'), action: t('add')); if (name != null) await send('POST', '/boards/${widget.board.id}/columns', {'name': name}); }, icon: const Icon(LucideIcons.plus, size: 18), label: Text(t('addColumn')))))
+      ? Padding(padding: const EdgeInsets.fromLTRB(6, 2, 4, 0), child: Align(alignment: Alignment.topCenter, child: OutlinedButton.icon(onPressed: () async { final name = await askText(context, title: t('addColumn'), hint: t('columnName'), action: t('add')); if (name != null) await send('POST', '/boards/${widget.board.id}/columns', {'name': name}); }, icon: const Icon(LucideIcons.plus, size: 18), label: Text(t('addColumn')))))
       : _column(context, widget.board.columns[at], at)),
   );
 
   Widget _column(BuildContext context, ColumnData column, int at) {
     final cards = _of(column.id), hue = context.hue(widget.board.color);
-    final line = Container(height: 3, margin: const EdgeInsets.only(bottom: 8), decoration: BoxDecoration(color: context.colors.primary, borderRadius: BorderRadius.circular(2)));
+    final line = Container(height: 3, margin: const EdgeInsets.only(bottom: 4), decoration: BoxDecoration(color: context.colors.primary, borderRadius: BorderRadius.circular(2)));
     return Container(
-        margin: const EdgeInsets.fromLTRB(12, 4, 0, 12), decoration: BoxDecoration(color: _overColumn == column.id ? Color.alphaBlend(context.colors.primary.withValues(alpha: .08), hue.ground) : hue.ground, borderRadius: BorderRadius.circular(14)),
+        margin: const EdgeInsets.fromLTRB(6, 2, 0, 6), decoration: BoxDecoration(color: _overColumn == column.id ? Color.alphaBlend(context.colors.primary.withValues(alpha: .08), hue.ground) : hue.ground, borderRadius: BorderRadius.circular(14)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Padding(padding: const EdgeInsets.fromLTRB(14, 4, 2, 0), child: Row(children: [
-            if (column.kind != 'normal') Padding(padding: const EdgeInsets.only(right: 6), child: Icon(column.kind == 'done' ? LucideIcons.circleCheck : LucideIcons.circleMinus, size: 17, color: hue.ink)),
+          Padding(padding: const EdgeInsets.fromLTRB(7, 2, 2, 0), child: Row(children: [
+            if (column.kind != 'normal') Padding(padding: const EdgeInsets.only(right: 3), child: Icon(column.kind == 'done' ? LucideIcons.circleCheck : LucideIcons.circleMinus, size: 17, color: hue.ink)),
             Expanded(child: Row(children: [
               Flexible(child: Semantics(header: true, child: Text(column.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.type.titleSmall!.copyWith(color: hue.ink)))),
-              Padding(padding: const EdgeInsets.only(left: 8), child: Text('${cards.length}', style: context.type.bodyMedium!.copyWith(color: hue.ink))),
+              Padding(padding: const EdgeInsets.only(left: 4), child: Text('${cards.length}', style: context.type.bodyMedium!.copyWith(color: hue.ink))),
             ])),
             IconButton(tooltip: '${column.name}: ${t('more')}', icon: Icon(LucideIcons.ellipsis, size: 19, color: hue.ink), onPressed: () => _columnMenu(context, column, at, cards.length)),
           ])),
-          Expanded(child: ListView(controller: _scrolls.putIfAbsent(column.id, ScrollController.new), padding: const EdgeInsets.fromLTRB(8, 2, 8, 8), children: [
+          Expanded(child: ListView(controller: _scrolls.putIfAbsent(column.id, ScrollController.new), padding: const EdgeInsets.fromLTRB(4, 2, 4, 4), children: [
             for (final card in cards) ...[
               if (_overColumn == column.id && _before == card.id) line,
               LongPressDraggable<CardData>(
@@ -216,7 +213,7 @@ class _KanbanState extends State<Kanban> {
               ),
             ],
             if (_overColumn == column.id && _before == null) line,
-            if (cards.isEmpty && _overColumn != column.id) Padding(padding: const EdgeInsets.symmetric(vertical: 14), child: Text(t('emptyColumn'), textAlign: TextAlign.center, style: context.type.bodyMedium!.copyWith(color: hue.ink))),
+            if (cards.isEmpty && _overColumn != column.id) Padding(padding: const EdgeInsets.symmetric(vertical: 7), child: Text(t('emptyColumn'), textAlign: TextAlign.center, style: context.type.bodyMedium!.copyWith(color: hue.ink))),
           ])),
           _QuickAdd(board: widget.board.id, column: column.id, ink: hue.ink),
         ]),
@@ -239,7 +236,7 @@ class _KanbanState extends State<Kanban> {
           var target = '';
           if (count > 0) {
             final chosen = await sheet<String>(inner, title: t('deleteColumn'), builder: (last) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), child: Text(t('columnNotEmpty', count))),
+              Padding(padding: const EdgeInsets.fromLTRB(8, 0, 8, 4), child: Text(t('columnNotEmpty', count))),
               for (final other in columns) if (other.id != column.id) ListTile(title: Text(other.name), onTap: () => Navigator.pop(last, other.id)),
             ]));
             if (chosen == null) return;
@@ -271,19 +268,20 @@ class BoardCard extends StatelessWidget {
   final CardData card;
   @override
   Widget build(BuildContext context) {
-    final organization = ws.organization(card.organizationId);
-    final foot = card.dueAt != null || card.hasDescription || card.subtasksTotal > 0 || card.commentCount > 0 || card.fileCount > 0 || card.assigneeIds.isNotEmpty;
-    return Panel(margin: const EdgeInsets.only(bottom: 8), child: InkWell(onTap: () => openCard(card.id), child: Padding(padding: const EdgeInsets.fromLTRB(0, 2, 0, 10), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      if (card.labelIds.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(12, 8, 0, 0), child: LabelChips(card.labelIds)),
+    final whose = forWhom(card);
+    final foot = card.dueAt != null || card.subtasksTotal > 0 || card.commentCount > 0 || card.fileCount > 0 || card.assigneeIds.isNotEmpty;
+    return Panel(margin: const EdgeInsets.only(bottom: 4), child: InkWell(onTap: () => openCard(card.id), child: Padding(padding: const EdgeInsets.fromLTRB(0, 2, 0, 5), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (card.labelIds.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(6, 4, 0, 0), child: LabelChips(card.labelIds)),
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         DoneRing(card),
-        Expanded(child: Padding(padding: const EdgeInsets.only(top: 11), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(child: Padding(padding: const EdgeInsets.only(top: 7), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(card.title, style: context.type.titleSmall!.copyWith(fontWeight: FontWeight.w500)),
-          if (organization != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text(organization.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.type.bodySmall)),
+          if (card.excerpt.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text(card.excerpt, maxLines: 2, overflow: TextOverflow.ellipsis, style: context.type.bodySmall)),
+          if (whose != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text(whose, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.type.labelMedium)),
         ]))),
-        IconButton(tooltip: '${t('move')}: ${card.title}', constraints: const BoxConstraints(minWidth: 44, minHeight: 44), padding: EdgeInsets.zero, icon: Icon(LucideIcons.arrowRightLeft, size: 17, color: context.shades.muted), onPressed: () => chooseColumn(context, card)),
+        IconButton(tooltip: '${t('move')}: ${card.title}', constraints: const BoxConstraints(minWidth: 40, minHeight: 34), padding: EdgeInsets.zero, style: IconButton.styleFrom(minimumSize: const Size(40, 34), tapTargetSize: MaterialTapTargetSize.shrinkWrap), icon: Icon(LucideIcons.arrowRightLeft, size: 17, color: context.shades.muted), onPressed: () => chooseColumn(context, card)),
       ]),
-      if (foot) Padding(padding: const EdgeInsets.fromLTRB(12, 6, 12, 0), child: Row(children: [Expanded(child: Wrap(spacing: 10, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [DueChip(card), Counts(card)])), Avatars(card.assigneeIds)])),
+      if (foot) Padding(padding: const EdgeInsets.fromLTRB(6, 3, 6, 0), child: Row(children: [Expanded(child: Wrap(spacing: 5, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [DueChip(card), Counts(card, text: card.excerpt.isEmpty)])), Avatars(card.assigneeIds)])),
     ]))));
   }
 }
@@ -322,6 +320,6 @@ class _QuickAddState extends State<_QuickAdd> {
     _field(context),
   ]);
   Widget _field(BuildContext context) => _open
-    ? Padding(padding: const EdgeInsets.fromLTRB(8, 0, 8, 8), child: TextField(controller: _text, focusNode: _focus, autofocus: true, maxLength: 300, textCapitalization: TextCapitalization.sentences, textInputAction: TextInputAction.done, onEditingComplete: _add, decoration: InputDecoration(hintText: t('cardTitle'), counterText: '', suffixIcon: IconButton(onPressed: _add, tooltip: t('add'), icon: const Icon(LucideIcons.check)))))
-    : TextButton.icon(style: TextButton.styleFrom(foregroundColor: widget.ink, alignment: Alignment.centerLeft, padding: const EdgeInsets.symmetric(horizontal: 14)), onPressed: () => setState(() => _open = true), icon: const Icon(LucideIcons.plus, size: 18), label: Text(t('addCard')));
+    ? Padding(padding: const EdgeInsets.fromLTRB(4, 0, 4, 4), child: TextField(controller: _text, focusNode: _focus, autofocus: true, maxLength: 300, textCapitalization: TextCapitalization.sentences, textInputAction: TextInputAction.done, onEditingComplete: _add, decoration: InputDecoration(hintText: t('cardTitle'), counterText: '', suffixIcon: IconButton(onPressed: _add, tooltip: t('add'), icon: const Icon(LucideIcons.check)))))
+    : TextButton.icon(style: TextButton.styleFrom(foregroundColor: widget.ink, alignment: Alignment.centerLeft, padding: const EdgeInsets.symmetric(horizontal: 7)), onPressed: () => setState(() => _open = true), icon: const Icon(LucideIcons.plus, size: 18), label: Text(t('addCard')));
 }

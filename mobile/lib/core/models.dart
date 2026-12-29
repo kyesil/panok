@@ -15,6 +15,8 @@ extension type CardData(Json json) implements Object {
   String get columnId => json['columnId'];
   int get version => json['version'];
   bool get hasDescription => json['hasDescription'] == true;
+  /// The first words of the description, for the card's face. Servers before 1.1 do not send it.
+  String get excerpt => json['excerpt'] ?? '';
   DateTime? get dueAt => _date(json['dueAt']);
   DateTime? get startAt => _date(json['startAt']);
   bool get dueHasTime => json['dueHasTime'] == true;
@@ -39,6 +41,21 @@ extension type CardData(Json json) implements Object {
   List<Json> get comments => _list(json['comments']);
   List<Json> get files => _list(json['files']);
   List<ActivityData> get activity => _list(json['activity']) as List<ActivityData>;
+}
+
+/// A file of the workspace, on a card or on its own.
+extension type FileData(Json json) implements Object {
+  String get id => json['id'];
+  String get name => json['name'];
+  String get mime => json['mime'];
+  int get size => (json['size'] as num).toInt();
+  DateTime get createdAt => parseDate(json['createdAt']);
+  String? get uploaderId => json['uploaderId'];
+  String? get cardId => json['cardId'];
+  String? get cardTitle => json['cardTitle'];
+  String? get boardId => json['boardId'];
+  /// Where the searched word stands in what the file says.
+  String? get glimpse => json['glimpse'];
 }
 
 extension type ActivityData(Json json) implements Object {
@@ -109,7 +126,8 @@ extension type OrgData(Json json) implements Object {
 
 extension type ContactData(Json json) implements Object {
   String get id => json['id'];
-  String get organizationId => json['organizationId'];
+  /// Someone can stand without an institution; the server says so to phones with "", which 1.0 can read.
+  String? get organizationId => json['organizationId'] == '' ? null : json['organizationId'];
   String get name => json['name'];
   String? get title => json['title'];
   String? get phone => json['phone'];

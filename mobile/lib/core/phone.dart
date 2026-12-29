@@ -46,7 +46,8 @@ class PhoneApi extends Api {
 
   File _blob(String id) => File('${_folder.path}/files/$id');
   /// Files that have not reached the account yet.
-  Future<List<({String card, Json file, File blob})>> unsent() async => [
+  Future<List<({String? card, Json file, File blob})>> unsent() async => [
+    for (final file in book.files) if (await _blob(file['id']).exists()) (card: null, file: file, blob: _blob(file['id'])),
     for (final card in book.cards) for (final file in (card['files'] as List).cast<Json>()) if (await _blob(file['id']).exists()) (card: card['id'] as String, file: file, blob: _blob(file['id'])),
   ];
 
@@ -58,22 +59,23 @@ class PhoneApi extends Api {
   @override
   Future<dynamic> call(String method, String path, {Object? body, Duration timeout = Duration.zero}) async {
     final parts = Uri.parse(path).pathSegments, input = (body as Map?)?.cast<String, dynamic>() ?? const <String, dynamic>{};
-    // /w/<id>/cards/<card>/files[/<file>[/done]]: announced, then written, then shown.
-    if (parts.length >= 5 && parts[4] == 'files') {
-      if (method == 'POST' && parts.length == 5) {
+    // /w/<id>[/cards/<card>]/files[/<file>[/done]]: announced, then written, then shown.
+    final at = parts.length > 2 && parts[2] == 'files' ? 2 : parts.length > 4 && parts[4] == 'files' ? 4 : null;
+    if (at != null) {
+      if (method == 'POST' && parts.length == at + 1) {
         final id = newId();
         _announced[id] = {...input, 'id': id};
         return {'id': id, 'url': id, 'headers': const <String, String>{}};
       }
       if (method == 'POST') {
-        final file = _announced.remove(parts[5]), blob = _blob(parts[5]);
+        final file = _announced.remove(parts[at + 1]), blob = _blob(parts[at + 1]);
         if (file == null || !await blob.exists() || await blob.length() != file['size']) throw const ApiError('upload_incomplete', 400);
-        book.call('POST', '/w/${parts[1]}/cards/${parts[3]}/files', file);
+        book.call('POST', '/${parts.take(at + 1).join('/')}', file);
         await _save();
         return {'ok': true};
       }
     }
-    final gone = method != 'DELETE' ? const <String>[] : parts.length == 6 && parts[4] == 'files' ? [parts[5]] : parts.length == 4 && parts[2] == 'cards'
+    final gone = method != 'DELETE' ? const <String>[] : at != null && parts.length == at + 2 ? [parts[at + 1]] : parts.length == 4 && parts[2] == 'cards'
       ? [for (final card in book.cards.where((card) => card['id'] == parts[3])) for (final file in card['files'] as List) file['id'] as String] : const <String>[];
     final answer = book.call(method, path, body);
     if (method != 'GET' || book.reminded) { book.reminded = false; await _save(); }

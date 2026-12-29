@@ -39,7 +39,7 @@ export function InboxView() {
       <Head title={s.inbox} tools={<Segmented label={s.filter} value={which} onChange={setWhich} options={[{ value: "all", label: s.all }, { value: "unread", label: s.unreadOnly }]} />}>
         {!!news?.unread && <button type="button" className="btn btn-ghost btn-sm max-md:btn-md -ml-2" onClick={() => markRead({ all: true })}><Icon of={CheckCheck} size={16} />{s.markAllRead}</button>}
       </Head>
-      <div className="max-w-3xl space-y-6 px-4 pb-10 md:px-6">
+      <div className="max-w-3xl space-y-6 px-2.5 pb-10 md:px-6">
         {error && !data ? <Empty title={errorText(s, error)}><button type="button" className="btn" onClick={() => void refetch()}>{s.retry}</button></Empty> : !data ? <Rows /> : !items.length ? <Empty title={s.inboxEmpty} hint={s.inboxEmptyHint} /> : [...days].map(([day, list]) => (
           <section key={day}>
             <h2 className="mb-2 px-1 font-semibold">{day}</h2>

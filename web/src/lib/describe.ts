@@ -48,6 +48,35 @@ export function describeActivity(locale: Locale, type: string, d: Data, timeZone
   }
 }
 
+/** The same with the card named in the sentence. What stands before and after its name, so the name can be set apart: "Ayşe **Ölçüm** kartını oluşturdu". Without the actor. */
+export function describeOnCard(locale: Locale, type: string, d: Data, timeZone?: string): [before: string, after: string] {
+  const tr = locale === "tr";
+  const people = (d.names as string[] | undefined)?.join(", ") ?? "";
+  const when = d.dueAt ? formatDate(locale, d.dueAt, d.hasTime, timeZone) : "";
+  switch (type) {
+    case "card.created": return tr ? ["", "kartını oluşturdu"] : ["created", ""];
+    case "card.moved": return tr ? ["", `kartını taşıdı: ${d.fromName} → ${d.toName}`] : ["moved", `${d.fromName} → ${d.toName}`];
+    case "card.completed": return tr ? ["", `işini bitirdi (${d.toName})`] : ["finished", `(${d.toName})`];
+    case "card.reopened": return tr ? ["", `işini yeniden açtı (${d.toName})`] : ["reopened", `(${d.toName})`];
+    case "card.renamed": return tr ? ["", "kartının adını değiştirdi"] : ["renamed", ""];
+    case "card.described": return tr ? ["", "kartının açıklamasını güncelledi"] : ["updated the description of", ""];
+    case "card.due": return when ? (tr ? ["", `kartının tarihini ${when} yaptı`] : ["set the date of", `to ${when}`]) : (tr ? ["", "kartının tarihini kaldırdı"] : ["removed the date of", ""]);
+    case "card.organization": return d.name ? (tr ? ["", `kartının kurumunu ${d.name} yaptı`] : ["set the institution of", `to ${d.name}`]) : (tr ? ["", "kartının kurumunu kaldırdı"] : ["removed the institution of", ""]);
+    case "card.archived": return tr ? ["", "kartını arşivledi"] : ["archived", ""];
+    case "card.restored": return tr ? ["", "kartını arşivden çıkardı"] : ["restored", ""];
+    case "card.assigned": return tr ? ["", `kartına atadı: ${people}`] : [`assigned ${people} to`, ""];
+    case "card.unassigned": return tr ? ["", `kartından atamayı kaldırdı: ${people}`] : [`unassigned ${people} from`, ""];
+    case "subtask.added": return tr ? ["", `kartına alt görev ekledi: ${d.title}`] : ["added a subtask to", `– ${d.title}`];
+    case "subtask.done": return tr ? ["", `kartında alt görevi bitirdi: ${d.title}`] : ["finished a subtask of", `– ${d.title}`];
+    case "subtask.undone": return tr ? ["", `kartında alt görevi yeniden açtı: ${d.title}`] : ["reopened a subtask of", `– ${d.title}`];
+    case "comment.added": return tr ? ["", `kartına yazdı: “${d.excerpt ?? ""}”`] : ["commented on", `– “${d.excerpt ?? ""}”`];
+    case "comment.removed": return tr ? ["", "kartındaki yorumunu sildi"] : ["deleted a comment on", ""];
+    case "file.added": return tr ? ["", `kartına dosya ekledi: ${d.name}`] : [`attached ${d.name} to`, ""];
+    case "file.removed": return tr ? ["", `kartından dosyayı kaldırdı: ${d.name}`] : [`removed ${d.name} from`, ""];
+    default: return [describeActivity(locale, type, d, timeZone), ""];
+  }
+}
+
 /** A notification, actor included: "Ayşe size bir iş atadı". */
 export function describeNotification(locale: Locale, type: string, d: Data, timeZone?: string): string {
   const tr = locale === "tr";

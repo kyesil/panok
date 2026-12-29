@@ -53,7 +53,7 @@ for (const [key, name, kind, address, person, title, phone] of [
   ["deniz", "Deniz Enerji A.Ş.", "company", "Organize Sanayi Bölgesi 4. Cad. No: 18", "Burak Şen", "Tesis Yöneticisi", "+90 555 000 00 13"],
 ] as const) {
   const { id } = await createOrganization(me, { name, kind, address });
-  orgs[key] = { id, contact: (await createContact(me, id, { name: person, title, phone })).id };
+  orgs[key] = { id, contact: (await createContact(me, { organizationId: id, name: person, title, phone })).id };
 }
 
 const day = (offset: number, hour?: number) => { const date = new Date(); date.setDate(date.getDate() + offset); date.setHours(hour ?? 9, 0, 0, 0); return { dueAt: date, dueHasTime: hour !== undefined }; };

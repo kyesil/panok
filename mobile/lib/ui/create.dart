@@ -52,9 +52,9 @@ class _CreateState extends State<_Create> {
     final today = DateTime.now();
     DateTime morning(int days) => DateTime(today.year, today.month, today.day + days, 9);
     bool on(int days) => _due != null && !_time && sameDay(_due!, morning(days));
-    return Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    return Padding(padding: const EdgeInsets.fromLTRB(8, 0, 8, 8), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       TextField(controller: _title, autofocus: true, maxLength: 300, minLines: 1, maxLines: 3, textCapitalization: TextCapitalization.sentences, textInputAction: TextInputAction.done, onSubmitted: (_) => _save(), decoration: InputDecoration(hintText: t('cardTitle'), counterText: '')),
-      const SizedBox(height: 10),
+      const SizedBox(height: 5),
       if (ws.boards.length > 1) _strip([for (final board in ws.boards) Pick(board.name, on: board.id == _board, hue: context.hue(board.color), onTap: () => setState(() => _board = board.id))]),
       _strip([
         Pick(t('today'), on: on(0), onTap: () => setState(() { _due = on(0) ? null : morning(0); _time = false; })), Pick(t('tomorrow'), on: on(1), onTap: () => setState(() { _due = on(1) ? null : morning(1); _time = false; })),
@@ -62,11 +62,11 @@ class _CreateState extends State<_Create> {
       ]),
       _strip([for (final member in ws.members) Pick(member.id == session.userId ? t('me') : member.name, on: _people.contains(member.id), onTap: () => setState(() => _people.contains(member.id) ? _people.remove(member.id) : _people.add(member.id)))]),
       ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(LucideIcons.building2, size: 20), title: Text(ws.organization(_organization)?.name ?? t('chooseOrganization')), trailing: _organization == null ? const Icon(LucideIcons.chevronRight, size: 18) : IconButton(tooltip: t('remove'), icon: const Icon(LucideIcons.x, size: 18), onPressed: () => setState(() { _organization = null; _contact = null; })), onTap: () async { final id = await chooseOrganization(context); if (id != null && mounted) setState(() { _organization = id; _contact = null; }); }),
-      if (_organization != null) ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(LucideIcons.contact, size: 20), title: Text(ws.contact(_contact)?.name ?? t('chooseContact')), trailing: _contact == null ? const Icon(LucideIcons.chevronRight, size: 18) : IconButton(tooltip: t('remove'), icon: const Icon(LucideIcons.x, size: 18), onPressed: () => setState(() => _contact = null)), onTap: () async { final id = await chooseContact(context, _organization!); if (id != null && mounted) setState(() => _contact = id); }),
+      ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(LucideIcons.contact, size: 20), title: Text(ws.contact(_contact)?.name ?? t('chooseContact')), trailing: _contact == null ? const Icon(LucideIcons.chevronRight, size: 18) : IconButton(tooltip: t('remove'), icon: const Icon(LucideIcons.x, size: 18), onPressed: () => setState(() => _contact = null)), onTap: () async { final id = await chooseContact(context, _organization); if (id != null && mounted) setState(() { _contact = id; _organization ??= ws.contact(id)?.organizationId; }); }),
       if (_due != null) ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(LucideIcons.alarmClock, size: 20), title: Text(t('reminder')), subtitle: Text(t(reminders[_remind]!)), trailing: const Icon(LucideIcons.chevronRight, size: 18), onTap: () async { final chosen = await chooseReminder(context, _remind, _time); if (chosen != null && mounted) setState(() => _remind = chosen.minutes); }),
-      const SizedBox(height: 8),
-      Row(children: [Expanded(child: OutlinedButton(onPressed: _busy ? null : () => _save(open: true), child: Text(t('addDetails')))), const SizedBox(width: 10), Expanded(child: FilledButton(onPressed: _busy ? null : _save, child: Text(t('add'))))]),
+      const SizedBox(height: 4),
+      Row(children: [Expanded(child: OutlinedButton(onPressed: _busy ? null : () => _save(open: true), child: Text(t('addDetails')))), const SizedBox(width: 5), Expanded(child: FilledButton(onPressed: _busy ? null : _save, child: Text(t('add'))))]),
     ]));
   }
-  Widget _strip(List<Widget> chips) => SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [for (final chip in chips) Padding(padding: const EdgeInsets.only(right: 8), child: chip)]));
+  Widget _strip(List<Widget> chips) => SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [for (final chip in chips) Padding(padding: const EdgeInsets.only(right: 4), child: chip)]));
 }

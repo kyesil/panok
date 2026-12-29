@@ -1,7 +1,7 @@
 import { afterAll, afterEach, expect, it, vi } from "vitest";
 import { closeDb } from "../src/server/db";
 import { defaultWorkspaceName } from "../src/server/services/workspaces";
-import { board, call, person } from "./helpers";
+import { board, call, join, person } from "./helpers";
 
 afterAll(closeDb);
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -38,13 +38,48 @@ it("answers through Claude after looking the jobs up", async () => {
   expect(JSON.stringify(seen[1].body.messages.at(-1))).toContain("Çınarköy ölçümü");
 });
 
-for (const [name, host] of [["openai", "https://api.openai.com/v1"], ["huggingface", "https://router.huggingface.co/v1"]] as const) it(`answers through ${name}`, async () => {
-  const { ayse } = await office(name, "some/model");
+const reply = (output: unknown[]) => [200, { id: "r", object: "response", status: "completed", error: null, model: "m", output }] as [number, unknown];
+const said = (text: string) => ({ type: "message", id: "m1", role: "assistant", status: "completed", content: [{ type: "output_text", text, annotations: [] }] });
+
+it("answers through OpenAI's Responses API, where tools and reasoning go together", async () => {
+  const { ayse } = await office("openai", "gpt-x");
+  const seen = provider(reply([{ type: "reasoning", id: "rs1", summary: [], encrypted_content: "sealed" }, { type: "function_call", id: "f1", call_id: "c1", name: "search_cards", arguments: "{\"text\":\"cinarkoy\"}", status: "completed" }]), reply([said("Plan sütununda.")]));
+  const { status, data } = await ayse.at("POST", "/ai/ask", { turns: [{ role: "user", content: "Ne durumda?" }] });
+  expect([status, JSON.stringify(data)]).toEqual([200, expect.stringContaining("Plan sütununda.")]);
+  expect(seen[0]).toMatchObject({ url: "https://api.openai.com/v1/responses", auth: "Bearer sk-test-0123456789abcdef", body: { store: false, include: ["reasoning.encrypted_content"] } });
+  expect(seen[1].body.input).toContainEqual(expect.objectContaining({ type: "reasoning", encrypted_content: "sealed" }));
+  expect(seen[1].body.input.at(-1)).toMatchObject({ type: "function_call_output", call_id: "c1", output: expect.stringContaining("Çınarköy ölçümü") });
+});
+
+it("answers through a Chat Completions server", async () => {
+  const host = "https://router.huggingface.co/v1";
+  const { ayse } = await office("huggingface", "some/model");
   const seen = provider(chat({ tool_calls: [{ id: "t1", type: "function", function: { name: "search_cards", arguments: "{\"query\":\"cinarkoy\"}" } }] }), chat({ content: "Plan sütununda." }));
   const { status, data } = await ayse.at("POST", "/ai/ask", { turns: [{ role: "user", content: "Ne durumda?" }] });
   expect([status, JSON.stringify(data)]).toEqual([200, expect.stringContaining("Plan sütununda.")]);
   expect(seen[0]).toMatchObject({ url: `${host}/chat/completions`, auth: "Bearer sk-test-0123456789abcdef" });
   expect(seen[1].body.messages.at(-1)).toMatchObject({ role: "tool", tool_call_id: "t1", content: expect.stringContaining("Çınarköy ölçümü") });
+});
+
+it("keeps what was asked with its answer, for the person who asked only", async () => {
+  const { ayse } = await office("anthropic", "claude-opus-5-6");
+  const talk = crypto.randomUUID();
+  const seen = provider([400, { type: "error", error: { type: "invalid_request_error", message: "down" } }], claude("end_turn", [{ type: "text", text: "**Plan** sütununda." }]), claude("end_turn", [{ type: "text", text: "Yarın." }]));
+  expect((await ayse.at("POST", "/ai/ask", { talk, question: "Ölçüm ne durumda?" })).status).toBe(502);
+  expect((await ayse.at("GET", `/ai/talks/${talk}`)).data).toMatchObject({ title: "Ölçüm ne durumda?", waiting: false, failed: { code: "ai_failed" }, turns: [{ role: "user" }] });
+  // Asked again, it is still one question.
+  expect((await ayse.at("POST", "/ai/ask", { talk, question: "Ölçüm ne durumda?" })).data.answer).toBe("**Plan** sütununda.");
+  await ayse.at("POST", "/ai/ask", { talk, question: "Ne zaman?" });
+  expect(seen.at(-1)!.body.messages).toHaveLength(3);
+  expect((await ayse.at("GET", `/ai/talks/${talk}`)).data).toMatchObject({ failed: null, turns: [{ role: "user" }, { content: "**Plan** sütununda." }, { content: "Ne zaman?" }, { content: "Yarın." }] });
+  expect((await ayse.at("GET", "/ai/talks")).data.talks).toMatchObject([{ id: talk, title: "Ölçüm ne durumda?", glimpse: "Yarın." }]);
+  const mert = await person("Mert");
+  await join(ayse, mert);
+  expect((await call(mert.token, "GET", `/w/${ayse.ws}/ai/talks`)).data.talks).toEqual([]);
+  expect((await call(mert.token, "GET", `/w/${ayse.ws}/ai/talks/${talk}`)).status).toBe(404);
+  expect((await call(mert.token, "POST", `/w/${ayse.ws}/ai/ask`, { talk, question: "?" })).status).toBe(404);
+  expect((await ayse.at("DELETE", `/ai/talks/${talk}`)).status).toBe(200);
+  expect((await ayse.at("GET", "/ai/talks")).data.talks).toEqual([]);
 });
 
 it("answers a mention under the same card", async () => {

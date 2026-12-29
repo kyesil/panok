@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { brief } from "../../lib/brief";
 import { db, t, type Tx } from "../db";
 import { AppError, found } from "../errors";
 import type { Ctx } from "./access";
@@ -7,7 +8,7 @@ import { already, cancelReminders, mutate, type Mutation } from "./mutation";
 import { positionBefore } from "./position";
 
 export type CardSummary = {
-  id: string; number: number; title: string; boardId: string; columnId: string; version: number; hasDescription: boolean;
+  id: string; number: number; title: string; boardId: string; columnId: string; version: number; hasDescription: boolean; /** What the description starts with, as plain text. */ excerpt: string;
   startAt: string | null; dueAt: string | null; dueHasTime: boolean; completedAt: string | null; archivedAt: string | null;
   lastActivityAt: string; lastMovedAt: string; createdAt: string; createdBy: string | null;
   organizationId: string | null; contactId: string | null;
@@ -27,8 +28,8 @@ export type CardFilter = {
 const hidden = (ctx: Ctx) => sql`(select b.blocked_id from user_blocks b where b.user_id = ${ctx.userId})`;
 
 /** Case and accent folding that treats Turkish İ, I, ı, i alike, so "istanbul" finds "İSTANBUL". */
-const fold = (value: SQL | string) => sql`lower(translate(${value}, 'İIıŞşĞğÜüÖöÇç', 'iiissgguuoocc'))`;
-const escapeLike = (text: string) => text.replace(/[\\%_]/g, "\\$&");
+export const fold = (value: SQL | string) => sql`lower(translate(${value}, 'İIıŞşĞğÜüÖöÇç', 'iiissgguuoocc'))`;
+export const escapeLike = (text: string) => text.replace(/[\\%_]/g, "\\$&");
 
 const SORT: Record<NonNullable<CardFilter["sort"]>, SQL> = {
   activity: sql`c.last_activity_at desc`, moved: sql`c.last_moved_at desc`, due: sql`c.due_at asc nulls last, c.last_activity_at desc`,
@@ -77,7 +78,7 @@ export async function listCards(ctx: Ctx, filter: CardFilter, tx: Tx | typeof db
     }
   }
   const { rows } = await tx.execute<CardSummary & { total: number }>(sql`
-    select c.id, c.number, c.title, c.board_id "boardId", c.column_id "columnId", c.version, c.description <> '' "hasDescription",
+    select c.id, c.number, c.title, c.board_id "boardId", c.column_id "columnId", c.version, c.description <> '' "hasDescription", left(c.description, 800) excerpt,
       c.start_at "startAt", c.due_at "dueAt", c.due_has_time "dueHasTime", c.completed_at "completedAt", c.archived_at "archivedAt",
       c.last_activity_at "lastActivityAt", c.last_moved_at "lastMovedAt", c.created_at "createdAt", c.created_by "createdBy",
       c.organization_id "organizationId", c.contact_id "contactId",
@@ -99,7 +100,7 @@ export async function listCards(ctx: Ctx, filter: CardFilter, tx: Tx | typeof db
     where ${sql.join(where, sql` and `)}
     order by ${SORT[filter.sort ?? "activity"]}, c.id
     limit ${Math.min(filter.limit ?? 100, 1000)} offset ${filter.offset ?? 0}`);
-  return { total: rows[0]?.total ?? 0, cards: rows.map(({ total: _, ...card }) => card as CardSummary) };
+  return { total: rows[0]?.total ?? 0, cards: rows.map(({ total: _, ...card }) => ({ ...card, excerpt: brief(card.excerpt) }) as CardSummary) };
 }
 
 export async function getCard(ctx: Ctx, id: string) {
@@ -194,17 +195,15 @@ export async function createCard(ctx: Ctx, input: NewCard) {
   });
 }
 
-/** Checks that institution and person belong together and to this workspace. */
+/** Checks that institution and person belong together and to this workspace. Someone without an institution fits any card. */
 async function relation(m: Mutation, organizationId?: string | null, contactId?: string | null) {
-  if (contactId) {
-    const contact = found((await m.tx.select().from(t.contacts).where(and(eq(t.contacts.workspaceId, m.ctx.workspaceId), eq(t.contacts.id, contactId))))[0]);
+  const contact = contactId ? found((await m.tx.select().from(t.contacts).where(and(eq(t.contacts.workspaceId, m.ctx.workspaceId), eq(t.contacts.id, contactId))))[0]) : null;
+  if (contact?.organizationId) {
     if (organizationId && contact.organizationId !== organizationId) throw new AppError("invalid", "The contact belongs to another institution");
-    return { organizationId: contact.organizationId, contactId };
+    return { organizationId: contact.organizationId, contactId: contact.id };
   }
-  if (organizationId) {
-    found((await m.tx.select({ id: t.organizations.id }).from(t.organizations).where(and(eq(t.organizations.workspaceId, m.ctx.workspaceId), eq(t.organizations.id, organizationId))))[0]);
-    return { organizationId, contactId: null };
-  }
+  if (organizationId) found((await m.tx.select({ id: t.organizations.id }).from(t.organizations).where(and(eq(t.organizations.workspaceId, m.ctx.workspaceId), eq(t.organizations.id, organizationId))))[0]);
+  if (organizationId || contact) return { organizationId: organizationId ?? null, contactId: contact?.id ?? null };
   return organizationId === null ? { organizationId: null, contactId: null } : contactId === null ? { contactId: null } : {};
 }
 
@@ -248,7 +247,13 @@ export const updateCard = (ctx: Ctx, id: string, patch: CardPatch) => mutate(ctx
   }
   if (patch.organizationId !== undefined || patch.contactId !== undefined) {
     const organizationId = patch.organizationId === undefined ? card.organizationId : patch.organizationId;
-    const set = await relation(m, organizationId, patch.contactId);
+    let contactId = patch.contactId;
+    if (contactId === undefined && card.contactId) {
+      // Only the institution changes: its own people stay behind with it, someone without an institution stays on the card.
+      const [person] = await m.tx.select({ organizationId: t.contacts.organizationId }).from(t.contacts).where(eq(t.contacts.id, card.contactId));
+      if (person && (!person.organizationId || person.organizationId === organizationId)) contactId = card.contactId;
+    }
+    const set = await relation(m, organizationId, contactId);
     if (set.organizationId !== undefined && set.organizationId !== card.organizationId) {
       const [organization] = set.organizationId ? await m.tx.select({ name: t.organizations.name }).from(t.organizations).where(eq(t.organizations.id, set.organizationId)) : [];
       await m.activity(card, "card.organization", { name: organization?.name ?? null }, set);
@@ -451,7 +456,8 @@ export async function eraseComment(m: Mutation, cardId: string, id: string) {
 export async function home(ctx: Ctx, timeZone: string) {
   const mine = { assigneeIds: [ctx.userId], status: "open" as const, timeZone };
   const followed = { watcherId: ctx.userId, status: "open" as const, timeZone };
-  const [assigned, overdue, unassigned, stale, following, recent] = await Promise.all([
+  const [open, assigned, overdue, unassigned, stale, following, recent] = await Promise.all([
+    listCards(ctx, { status: "open", timeZone, sort: "due", limit: 200 }),
     listCards(ctx, { ...mine, sort: "due", limit: 200 }),
     listCards(ctx, { ...followed, due: "overdue", sort: "due", limit: 20 }),
     listCards(ctx, { ...followed, assigneeIds: ["none"], sort: "created", limit: 20 }),
@@ -459,5 +465,6 @@ export async function home(ctx: Ctx, timeZone: string) {
     listCards(ctx, { ...followed, sort: "activity", limit: 60 }),
     listActivity(ctx, { limit: 30 }),
   ]);
-  return { assigned: assigned.cards, overdue: overdue.cards, unassigned: unassigned.cards, stale: stale.cards, following: following.cards, recent };
+  /** `open`: everybody's open jobs, the first 200 by date. */
+  return { open: open.cards, openTotal: open.total, assigned: assigned.cards, overdue: overdue.cards, unassigned: unassigned.cards, stale: stale.cards, following: following.cards, recent };
 }

@@ -1,6 +1,6 @@
 import { Bell, Building2, Check, Plus, User } from "lucide";
 import { useState, type ReactNode } from "react";
-import type { Card } from "../api";
+import type { Card, Contact } from "../api";
 import { useLocale, useMe, useS, useSend, useWs } from "../data";
 import { Avatar, Icon, MenuItem, MenuTitle, Select, Swatches } from "./base";
 import { addDays, fold, isoDay, startOfDay, tag } from "./dates";
@@ -61,6 +61,18 @@ export function OrganizationOptions({ chosen, onChoose, onCreate }: { chosen: st
   const s = useS();
   return <Options title={s.organization} chosen={chosen ? [chosen] : []} onToggle={(id) => onChoose(id === chosen ? null : id)} onCreate={onCreate}
     options={ws.organizations.map((item) => ({ id: item.id, text: item.name, icon: <Icon of={Building2} className="text-muted" /> }))} />;
+}
+
+/** The institution's own people and those without one. While no institution is chosen, everybody. */
+export function ContactOptions({ organizationId, chosen, onChoose }: { organizationId: string | null; chosen: string | null; onChoose: (contact: Pick<Contact, "id" | "organizationId"> | null) => void }) {
+  const { ws } = useWs();
+  const s = useS();
+  const send = useSend();
+  const people = ws.contacts.filter((item) => !organizationId || !item.organizationId || item.organizationId === organizationId);
+  const under = (item: Contact) => (organizationId ? item.title : ws.organizations.find((other) => other.id === item.organizationId)?.name ?? item.title);
+  return <Options title={s.contact} chosen={chosen ? [chosen] : []} onToggle={(id) => onChoose(id === chosen ? null : people.find((item) => item.id === id) ?? null)}
+    onCreate={async (name) => { const made = await send<{ id: string }>("POST", "/contacts", { name, organizationId }); if (made) onChoose({ id: made.id, organizationId }); }}
+    options={people.map((item) => ({ id: item.id, text: item.name, icon: <Avatar {...item} />, hint: under(item) ? <span className="max-w-28 truncate text-xs text-muted">{under(item)}</span> : undefined }))} />;
 }
 
 /** Every column of every board, the card's own board first. The keyboard and touch way to do what dragging does. */

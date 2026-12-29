@@ -12,7 +12,8 @@ import { ago, fileSize } from "../parts/dates";
 import { ReportDialog, type Reported } from "../parts/safety";
 import { toast } from "../parts/toast";
 
-export function useUploads(cardId: string) {
+/** `place`: where they go, "/cards/<id>/files" or "/files" for the workspace itself. */
+export function useUploads(place: string) {
   const s = useS();
   const locale = useLocale();
   const { server } = useMe();
@@ -24,15 +25,15 @@ export function useUploads(cardId: string) {
       if (!file.size) return;
       setBusy((old) => [...old, file.name]);
       try {
-        const target = await send<{ id: string; url: string; headers: Record<string, string> }>("POST", `/cards/${cardId}/files`, { name: file.name, mime: file.type || "application/octet-stream", size: file.size });
+        const target = await send<{ id: string; url: string; headers: Record<string, string> }>("POST", place, { name: file.name, mime: file.type || "application/octet-stream", size: file.size });
         if (!target) return;
         const put = await fetch(target.url, { method: "PUT", body: file, headers: target.headers });
         if (!put.ok) throw new ApiError("upload_incomplete", put.status, "");
-        await send("POST", `/cards/${cardId}/files/${target.id}/done`, {});
+        await send("POST", `${place}/${target.id}/done`, {});
       } catch { toast({ text: `${file.name}: ${errorText(s, new ApiError("upload_incomplete", 0, ""))}`, tone: "error" }); }
       finally { setBusy((old) => { const at = old.indexOf(file.name); return old.filter((_, index) => index !== at); }); }
     }));
-  }, [cardId, send, s, server.maxUploadBytes, locale]);
+  }, [place, send, s, server.maxUploadBytes, locale]);
   return { busy, upload };
 }
 
@@ -48,6 +49,9 @@ export function useFileDrop(ref: RefObject<HTMLElement | null>, onFiles: (files:
   }, [onFiles]);
   return over;
 }
+
+export const Thumb = ({ url, mime }: { url: string; mime: string }) => (/^image\/(png|jpe?g|gif|webp|avif)$/.test(mime) ? <img src={url} alt="" loading="lazy" className="h-11 w-14 shrink-0 rounded-field bg-base-200 object-cover" />
+  : <span className="grid h-11 w-14 shrink-0 place-items-center rounded-field bg-base-200 text-muted"><Icon of={mime === "application/pdf" ? FileText : FileIcon} size={20} /></span>);
 
 export function Files({ card, busy, upload }: { card: CardDetail; busy: string[]; upload: (files: File[]) => void }) {
   const s = useS();
@@ -69,7 +73,7 @@ export function Files({ card, busy, upload }: { card: CardDetail; busy: string[]
         {card.files.map((file) => (
           <li key={file.id} className="group flex items-center gap-3 rounded-field px-1 py-1 hover:bg-base-200">
             <a href={url(file.id)} target="_blank" rel="noreferrer" className="flex min-w-0 flex-1 items-center gap-3">
-              {/^image\/(png|jpe?g|gif|webp|avif)$/.test(file.mime) ? <img src={url(file.id)} alt="" loading="lazy" className="h-11 w-14 shrink-0 rounded-field bg-base-200 object-cover" /> : <span className="grid h-11 w-14 shrink-0 place-items-center rounded-field bg-base-200 text-muted"><Icon of={file.mime === "application/pdf" ? FileText : FileIcon} size={20} /></span>}
+              <Thumb url={url(file.id)} mime={file.mime} />
               <span className="min-w-0"><span className="block truncate text-sm font-medium">{file.name}</span><span className="text-xs text-muted">{fileSize(locale, file.size)} · {ago(locale, file.createdAt)}</span></span>
             </a>
             <a href={`${url(file.id)}?download=1`} className="btn btn-ghost btn-square btn-sm max-md:btn-md text-muted" aria-label={`${s.download}: ${file.name}`} title={s.download}><Icon of={Download} /></a>

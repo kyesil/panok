@@ -16,7 +16,9 @@ import 'package:panok/core/theme.dart';
 import 'package:panok/ui/boards.dart';
 import 'package:panok/ui/card.dart';
 import 'package:panok/ui/common.dart';
+import 'package:panok/ui/inbox.dart';
 import 'package:panok/ui/organizations.dart';
+import 'package:panok/ui/search.dart';
 import 'package:panok/ui/settings.dart';
 import 'package:panok/ui/shell.dart';
 import 'package:panok/ui/text.dart';
@@ -191,7 +193,6 @@ void main() {
     await tester.runAsync(_fonts);
     addTearDown(tester.view.reset);
     final (:book, :card, :now) = await _start(tester);
-    final board = (book.workspace['boards'] as List).first['id'] as String;
     for (final size in const [Size(360, 740), Size(740, 360), Size(800, 1280), Size(1280, 800), Size(1032, 1376)]) {
       tester.view..physicalSize = size..devicePixelRatio = 1;
       tab.value = 0;
@@ -199,17 +200,20 @@ void main() {
       await tester.pumpWidget(_app(now));
       await _settle(tester);
       expect(find.byType(NavigationRail), size.width >= 600 ? findsOneWidget : findsNothing);
-      for (final at in [1, 2, 3]) { tab.value = at; await _settle(tester); expect(tester.takeException(), isNull, reason: 'tab $at at $size'); }
-      tab.value = 2;
+      for (final at in [boardsTab, askTab, cardsTab, filesTab]) { tab.value = at; await _settle(tester); expect(tester.takeException(), isNull, reason: 'tab $at at $size'); }
+      expect(tester.takeException(), isNull);
+      tab.value = boardsTab;
+      await _settle(tester);
+      expect(find.byType(BoardCard).hitTestable().evaluate().map((item) => tester.getTopLeft(find.byWidget(item.widget)).dx).toSet().length, size.width >= 1000 ? greaterThan(2) : greaterThan(0));
+      tab.value = cardsTab;
       await _settle(tester);
       await tester.tap(find.text(t('calendar')));
       await _settle(tester);
       expect(tester.takeException(), isNull, reason: 'calendar at $size');
-      for (final screen in [BoardScreen(board), CardScreen(card), OrganizationScreen((book.workspace['organizations'] as List).first['id']), const OrganizationsScreen(), const SettingsScreen()]) {
+      for (final screen in [CardScreen(card), const InboxScreen(), const SearchScreen(), OrganizationScreen((book.workspace['organizations'] as List).first['id']), const OrganizationsScreen(), const SettingsScreen()]) {
         navigator.currentState!.push(MaterialPageRoute<void>(builder: (_) => screen));
         await _settle(tester);
         expect(tester.takeException(), isNull, reason: '$screen at $size');
-        if (screen is BoardScreen) expect(find.byType(BoardCard).hitTestable().evaluate().map((item) => tester.getTopLeft(find.byWidget(item.widget)).dx).toSet().length, size.width >= 1000 ? greaterThan(2) : greaterThan(0));
         navigator.currentState!.pop();
         await _settle(tester);
       }
@@ -238,7 +242,7 @@ void main() {
     }
     navigator.currentState!.pop();
     await _settle(tester);
-    navigator.currentState!.push(MaterialPageRoute<void>(builder: (_) => BoardScreen((book.workspace['boards'] as List).first['id'])));
+    openBoard((book.workspace['boards'] as List).first['id']);
     tester.view.physicalSize = const Size(400, 800);
     await _settle(tester);
     PageController pages() => tester.widget<PageView>(find.byType(PageView)).controller!;
@@ -280,12 +284,12 @@ void main() {
         addTearDown(tester.view.reset);
         debugDisableShadows = false;
         final (:book, :card, :now) = await _start(tester);
-        final tr = turkish, board = (book.workspace['boards'] as List).first['id'] as String;
+        final tr = turkish;
         final shots = <(String, String, Widget, bool, Future<void> Function()?)>[
           ('1-home', tr ? 'Her işin nerede\nkaldığı belli.' : 'Know where\nevery job stands.', const Shell(), false, null),
-          ('2-board', tr ? 'Kartı sürükleyin,\niş ilerlesin.' : 'Drag the card,\nmove the job.', BoardScreen(board), false, null),
+          ('2-board', tr ? 'Kartı sürükleyin,\niş ilerlesin.' : 'Drag the card,\nmove the job.', const Shell(), false, () async { tab.value = boardsTab; }),
           ('3-card', tr ? 'Alt işler, dosyalar ve\nkonuşma tek kartta.' : 'Subtasks, files and\ncomments on one card.', CardScreen(card), false, null),
-          ('4-following', tr ? 'Takip ettiğiniz işler\nne durumda, görün.' : 'See how the jobs\nyou follow are going.', const Shell(), true, () async { await tester.runAsync(() => now.savePrefs({'posture': 'following'})); }),
+          ('4-following', tr ? 'Takip ettiğiniz işler\nne durumda, görün.' : 'See how the jobs\nyou follow are going.', const Shell(), true, () async { await tester.runAsync(() => now.savePrefs({'homeTab': 'following'})); }),
           ('5-institutions', tr ? 'Kurumu arayın,\nyol tarifini açın.' : 'Call the client,\nget directions.', OrganizationScreen((book.workspace['organizations'] as List).first['id']), false, null),
         ];
         for (final (name, text, screen, dark, act) in shots) {

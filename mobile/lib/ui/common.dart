@@ -60,10 +60,10 @@ Future<bool> confirm(BuildContext context, {required String title, String? text,
 Future<String?> askText(BuildContext context, {required String title, String start = '', String? hint, String? action, int max = 120}) async {
   final box = TextEditingController(text: start);
   final value = await sheet<String>(context, title: title, builder: (context) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+    padding: const EdgeInsets.fromLTRB(8, 2, 8, 8),
     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       TextField(controller: box, autofocus: true, maxLength: max, textCapitalization: TextCapitalization.sentences, decoration: InputDecoration(hintText: hint, counterText: ''), onSubmitted: (value) => Navigator.pop(context, value)),
-      const SizedBox(height: 12),
+      const SizedBox(height: 6),
       FilledButton(onPressed: () => Navigator.pop(context, box.text), child: Text(action ?? t('save'))),
     ]),
   ));
@@ -77,7 +77,8 @@ Future<T?> sheet<T>(BuildContext context, {required String title, required Widge
     child: ConstrainedBox(
       constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * (tall ? .9 : .78), minHeight: tall ? MediaQuery.sizeOf(context).height * .6 : 0),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 10), child: Semantics(header: true, child: Text(title, style: context.type.titleLarge))),
+        ExcludeSemantics(child: Center(child: Container(width: 32, height: 4, margin: const EdgeInsets.symmetric(vertical: 8), decoration: BoxDecoration(color: context.shades.line, borderRadius: BorderRadius.circular(2))))),
+        Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 5), child: Semantics(header: true, child: Text(title, style: context.type.titleLarge))),
         Flexible(child: SingleChildScrollView(child: SafeArea(top: false, child: builder(context)))),
       ]),
     ),
@@ -115,7 +116,7 @@ class Halves extends StatelessWidget {
 
 /// As many equal columns as fit, each at least [min] wide.
 class Tiles extends StatelessWidget {
-  const Tiles({super.key, this.min = 300, this.gap = 10, required this.children});
+  const Tiles({super.key, this.min = 300, this.gap = 5, required this.children});
   final double min, gap;
   final List<Widget> children;
   @override
@@ -163,6 +164,8 @@ class _WatchState extends State<Watch> {
     // Another filter keeps the last answer on screen until its own arrives.
     final data = _item.data ?? (_item.error == null ? _last : null);
     if (data != null) { _last = data; return widget.builder(context, data, _item); }
+    // Parts that came later: a server of one's own may not have them yet.
+    if (_item.error?.status == 404 && RegExp(r'/(files\?.*|ai/talks)$').hasMatch(widget.path)) return Empty(t('serverTooOld'));
     if (_item.error != null) return Empty(errorText(_item.error!), action: t('retry'), onAction: _item.refresh);
     return widget.waiting ?? const Bones();
   }
@@ -174,8 +177,8 @@ class Bones extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Semantics(label: t('loading'), // Cut off where the screen ends, on a low one too.
     child: SingleChildScrollView(physics: const NeverScrollableScrollPhysics(),
-    padding: const EdgeInsets.all(16),
-    child: Column(children: [for (var i = 0; i < rows; i++) Container(height: 68, margin: const EdgeInsets.only(bottom: 8), decoration: BoxDecoration(color: context.colors.onSurface.withValues(alpha: .06), borderRadius: BorderRadius.circular(10)))]),
+    padding: const EdgeInsets.all(8),
+    child: Column(children: [for (var i = 0; i < rows; i++) Container(height: 68, margin: const EdgeInsets.only(bottom: 4), decoration: BoxDecoration(color: context.colors.onSurface.withValues(alpha: .06), borderRadius: BorderRadius.circular(10)))]),
   ));
 }
 
@@ -186,18 +189,18 @@ class Empty extends StatelessWidget {
   final VoidCallback? onAction;
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 44),
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 22),
     child: Column(mainAxisSize: MainAxisSize.min, children: [
       Text(title, textAlign: TextAlign.center, style: context.type.titleMedium),
-      if (hint != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(hint!, textAlign: TextAlign.center, style: context.type.bodyMedium!.copyWith(color: context.shades.muted))),
-      if (action != null) Padding(padding: const EdgeInsets.only(top: 16), child: OutlinedButton(onPressed: onAction, child: Text(action!))),
+      if (hint != null) Padding(padding: const EdgeInsets.only(top: 3), child: Text(hint!, textAlign: TextAlign.center, style: context.type.bodyMedium!.copyWith(color: context.shades.muted))),
+      if (action != null) Padding(padding: const EdgeInsets.only(top: 8), child: OutlinedButton(onPressed: onAction, child: Text(action!))),
     ]),
   );
 }
 
 /* ---- small parts --------------------------------------------------------------- */
 class Panel extends StatelessWidget {
-  const Panel({super.key, required this.child, this.margin = const EdgeInsets.symmetric(horizontal: 12)});
+  const Panel({super.key, required this.child, this.margin = const EdgeInsets.symmetric(horizontal: 6)});
   final Widget child;
   final EdgeInsets margin;
   @override
@@ -223,11 +226,11 @@ class Heading extends StatelessWidget {
   final Widget? trailing;
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(18, 20, 12, 8),
+    padding: const EdgeInsets.fromLTRB(9, 10, 6, 4),
     child: Row(children: [
       Expanded(child: Row(children: [
         Flexible(child: Semantics(header: true, child: Text(text, style: context.type.titleMedium!.copyWith(color: color)))),
-      if (count != null) Padding(padding: const EdgeInsets.only(left: 8), child: Text('$count', style: context.type.bodyMedium!.copyWith(color: context.shades.muted))),
+      if (count != null) Padding(padding: const EdgeInsets.only(left: 4), child: Text('$count', style: context.type.bodyMedium!.copyWith(color: context.shades.muted))),
       ])),
       ?trailing,
     ]),
@@ -280,10 +283,10 @@ class Chip2 extends StatelessWidget {
   Widget build(BuildContext context) {
     final style = context.type.labelMedium!.copyWith(color: hue.ink, decoration: struck ? TextDecoration.lineThrough : null);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
       decoration: BoxDecoration(color: hue.ground, borderRadius: BorderRadius.circular(6)),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
-        if (icon != null) Padding(padding: const EdgeInsets.only(right: 4), child: Icon(icon, size: 12, color: hue.ink)),
+        if (icon != null) Padding(padding: const EdgeInsets.only(right: 2), child: Icon(icon, size: 12, color: hue.ink)),
         if (lead != null) Flexible(child: Text('$lead · ', maxLines: 1, overflow: TextOverflow.ellipsis, style: style.copyWith(fontWeight: FontWeight.w400))),
         Flexible(flex: 2, child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: style)),
       ]),
@@ -306,7 +309,7 @@ class LabelChips extends StatelessWidget {
   const LabelChips(this.ids, {super.key});
   final List<String> ids;
   @override
-  Widget build(BuildContext context) => Wrap(spacing: 4, runSpacing: 4, children: [for (final label in ws.labels) if (ids.contains(label.id)) Chip2(text: label.name, hue: context.hue(label.color))]);
+  Widget build(BuildContext context) => Wrap(spacing: 2, runSpacing: 2, children: [for (final label in ws.labels) if (ids.contains(label.id)) Chip2(text: label.name, hue: context.hue(label.color))]);
 }
 
 class DueChip extends StatelessWidget {
@@ -320,21 +323,23 @@ class DueChip extends StatelessWidget {
     final color = late ? context.colors.error : soon ? context.shades.warning : context.shades.muted;
     final text = dueText(due, card.dueHasTime);
     return Semantics(label: late ? '${t('overdue')}: $text' : text, excludeSemantics: true, child: Container(
-      padding: late ? const EdgeInsets.symmetric(horizontal: 6, vertical: 2) : null,
+      padding: late ? const EdgeInsets.symmetric(horizontal: 3, vertical: 2) : null,
       decoration: late ? BoxDecoration(color: color.withValues(alpha: .1), borderRadius: BorderRadius.circular(6)) : null,
-      child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(LucideIcons.calendarClock, size: 14, color: color), const SizedBox(width: 4), Text(text, style: context.type.labelMedium!.copyWith(color: color))]),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(LucideIcons.calendarClock, size: 14, color: color), const SizedBox(width: 2), Text(text, style: context.type.labelMedium!.copyWith(color: color))]),
     ));
   }
 }
 
 class Counts extends StatelessWidget {
-  const Counts(this.card, {super.key});
+  const Counts(this.card, {super.key, this.text = true});
   final CardData card;
+  /// The sign for a description, where its words are not on show.
+  final bool text;
   @override
   Widget build(BuildContext context) {
-    Widget one(IconData icon, String text, {Color? color}) => Row(mainAxisSize: MainAxisSize.min, children: [Icon(icon, size: 14, color: color ?? context.shades.muted), if (text.isNotEmpty) Padding(padding: const EdgeInsets.only(left: 3), child: Text(text, style: context.type.labelMedium!.copyWith(color: color ?? context.shades.muted)))]);
-    return Wrap(spacing: 10, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-      if (card.hasDescription) one(LucideIcons.textAlignStart, ''),
+    Widget one(IconData icon, String text, {Color? color}) => Row(mainAxisSize: MainAxisSize.min, children: [Icon(icon, size: 14, color: color ?? context.shades.muted), if (text.isNotEmpty) Padding(padding: const EdgeInsets.only(left: 2), child: Text(text, style: context.type.labelMedium!.copyWith(color: color ?? context.shades.muted)))]);
+    return Wrap(spacing: 5, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
+      if (text && card.hasDescription) one(LucideIcons.textAlignStart, ''),
       if (card.subtasksTotal > 0) one(LucideIcons.listChecks, '${card.subtasksDone}/${card.subtasksTotal}', color: card.subtasksDone == card.subtasksTotal ? context.shades.success : null),
       if (card.commentCount > 0) one(LucideIcons.messageSquare, '${card.commentCount}'),
       if (card.fileCount > 0) one(LucideIcons.paperclip, '${card.fileCount}'),
@@ -354,7 +359,7 @@ class DoneRing extends StatelessWidget {
       button: true, checked: done, label: '${kind == 'normal' ? t('complete') : t('reopen')}: ${card.title}', excludeSemantics: true, onTap: () => toggleDone(card),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque, onTap: () => toggleDone(card),
-        child: SizedBox(width: 44, height: 44, child: Center(child: AnimatedContainer(
+        child: SizedBox(width: 40, height: 34, child: Center(child: AnimatedContainer(
           duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 180), curve: Curves.easeOutCubic,
           width: 21, height: 21, decoration: BoxDecoration(shape: BoxShape.circle, color: done ? color : Colors.transparent, border: Border.all(color: color, width: 1.6)),
           child: done ? Icon(LucideIcons.check, size: 13, color: context.colors.surface) : kind == 'cancelled' ? Icon(LucideIcons.minus, size: 13, color: color) : null,
@@ -371,30 +376,37 @@ String lastState(CardData card) {
   return '${'${last['actor'] ?? 'Panok'}'.split(' ').first} ${last['type'] == 'comment.added' ? '“$what”' : what} · ${ago(card.lastActivityAt)}';
 }
 
+/// Whom it is for: the institution, the person there, or either alone.
+String? forWhom(CardData card) {
+  final parts = [?ws.organization(card.organizationId)?.name, ?ws.contact(card.contactId)?.name];
+  return parts.isEmpty ? null : parts.join(' · ');
+}
+
 /// A card as a line: the home queue, the card list and a board's list view.
 class CardRow extends StatelessWidget {
-  const CardRow(this.card, {super.key, this.board = true, this.column = true});
+  const CardRow(this.card, {super.key, this.board = true, this.column = true, this.onOpen});
   final CardData card;
   final bool board, column;
+  final VoidCallback? onOpen;
   @override
   Widget build(BuildContext context) {
     final organization = ws.organization(card.organizationId), contact = ws.contact(card.contactId);
-    final phone = contact?.phone ?? organization?.phone;
+    final phone = contact?.phone ?? organization?.phone, whose = forWhom(card);
     final people = [for (final id in card.assigneeIds) ?ws.member(id)?.name.split(' ').first], who = people.isEmpty ? null : people.length == 1 ? people.first : '${people.first} +${people.length - 1}';
-    Widget action(IconData icon, String label, VoidCallback run) => IconButton(onPressed: run, tooltip: label, icon: Icon(icon, size: 19, color: context.shades.muted), constraints: const BoxConstraints(minWidth: 44, minHeight: 44), padding: EdgeInsets.zero);
+    Widget action(IconData icon, String label, VoidCallback run) => IconButton(onPressed: run, tooltip: label, icon: Icon(icon, size: 19, color: context.shades.muted), constraints: const BoxConstraints(minWidth: 44, minHeight: 36), padding: EdgeInsets.zero, style: IconButton.styleFrom(minimumSize: const Size(44, 36), tapTargetSize: MaterialTapTargetSize.shrinkWrap));
     return InkWell(
-      onTap: () => openCard(card.id),
-      child: Padding(padding: const EdgeInsets.fromLTRB(2, 4, 4, 2), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      onTap: () { onOpen?.call(); openCard(card.id); },
+      child: Padding(padding: const EdgeInsets.fromLTRB(2, 2, 2, 2), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         DoneRing(card),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Padding(padding: const EdgeInsets.only(top: 11, right: 8), child: Text(card.title, style: context.type.titleSmall!.copyWith(fontWeight: FontWeight.w500))),
-          Padding(padding: const EdgeInsets.only(top: 6, right: 8), child: Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          Padding(padding: const EdgeInsets.only(top: 7, right: 4), child: Text(card.title, style: context.type.titleSmall!.copyWith(fontWeight: FontWeight.w500))),
+          if (column || whose != null) Padding(padding: const EdgeInsets.only(top: 3, right: 4), child: Wrap(spacing: 4, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
             if (column) ColumnChip(card, board: board),
-            if (organization != null) Text(organization.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.type.bodySmall),
+            if (whose != null) Text(whose, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.type.labelMedium),
           ])),
-          Padding(padding: const EdgeInsets.only(top: 5, right: 8), child: Text(lastState(card), maxLines: 1, overflow: TextOverflow.ellipsis, style: context.type.bodySmall)),
+          Padding(padding: const EdgeInsets.only(top: 3, right: 4), child: Text(lastState(card), maxLines: 1, overflow: TextOverflow.ellipsis, style: context.type.bodySmall)),
           Row(children: [
-            Expanded(child: Wrap(spacing: 10, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [DueChip(card), if (who != null) Text(who, style: context.type.labelMedium), Counts(card)])),
+            Expanded(child: Wrap(spacing: 5, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [DueChip(card), if (who != null) Text(who, style: context.type.labelMedium), Counts(card)])),
             if (phone != null) action(LucideIcons.phone, '${t('call')}: ${contact?.name ?? organization?.name}', () => call(phone)),
             if (organization != null && organization.hasPlace) action(LucideIcons.mapPin, '${t('directions')}: ${organization.name}', () => directions(organization)),
             action(LucideIcons.arrowRightLeft, '${t('move')}: ${card.title}', () => chooseColumn(context, card)),
@@ -415,13 +427,13 @@ Future<void> chooseColumn(BuildContext context, CardData card) async {
   // Wrapped, because "to the end" is null.
   final place = await sheet<({String column, String? before})>(context, title: t('moveTo'), builder: (context) => Column(children: [
     if (at >= 0 && order.length > 1) ...[
-      Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Wrap(spacing: 8, runSpacing: 8, children: [
+      Padding(padding: const EdgeInsets.symmetric(horizontal: 6), child: Wrap(spacing: 4, runSpacing: 4, children: [
         for (final (name, icon, before, can) in [
           ('toTop', LucideIcons.arrowUpToLine, order.first, at > 0), ('moveUp', LucideIcons.arrowUp, at > 0 ? order[at - 1] : null, at > 0),
           ('moveDown', LucideIcons.arrowDown, at + 2 < order.length ? order[at + 2] : null, at < order.length - 1), ('toBottom', LucideIcons.arrowDownToLine, null, at < order.length - 1),
         ]) OutlinedButton.icon(onPressed: can ? () => Navigator.pop(context, (column: card.columnId, before: before)) : null, icon: Icon(icon, size: 18), label: Text(t(name))),
       ])),
-      const SizedBox(height: 8),
+      const SizedBox(height: 4),
     ],
     for (final board in [...ws.boards.where((board) => board.id == card.boardId), ...ws.boards.where((board) => board.id != card.boardId)]) ...[
       if (ws.boards.length > 1) Heading(board.name),
@@ -479,9 +491,9 @@ class SyncLine extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(listenable: Listenable.merge([accounts, session.api.waiting]), builder: (context, _) {
     final waiting = accounts.session?.api.waiting.value ?? 0;
     if (waiting == 0 && !accounts.moving) return const SizedBox(width: double.infinity);
-    return Semantics(liveRegion: true, child: Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), child: Row(children: [
+    return Semantics(liveRegion: true, child: Padding(padding: const EdgeInsets.fromLTRB(8, 0, 8, 4), child: Row(children: [
       if (accounts.moving) const SizedBox.square(dimension: 15, child: CircularProgressIndicator(strokeWidth: 2)) else Icon(LucideIcons.cloudUpload, size: 17, color: context.shades.muted),
-      const SizedBox(width: 8), Expanded(child: Text(accounts.moving ? t('bringing') : t('waitingToSend', waiting), style: context.type.bodySmall)),
+      const SizedBox(width: 4), Expanded(child: Text(accounts.moving ? t('bringing') : t('waitingToSend', waiting), style: context.type.bodySmall)),
     ])));
   });
 }
@@ -495,7 +507,7 @@ class Unsaved extends StatelessWidget {
   final VoidCallback onRetry, onDiscard;
   @override
   Widget build(BuildContext context) => Semantics(liveRegion: true, child: Container(
-    margin: const EdgeInsets.fromLTRB(8, 0, 8, 6), padding: const EdgeInsets.fromLTRB(12, 8, 4, 0),
+    margin: const EdgeInsets.fromLTRB(4, 0, 4, 3), padding: const EdgeInsets.fromLTRB(6, 4, 2, 0),
     decoration: BoxDecoration(color: Color.alphaBlend(context.colors.error.withValues(alpha: .1), context.colors.surface), borderRadius: BorderRadius.circular(10)),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text.rich(TextSpan(children: [TextSpan(text: '${t('notSaved')}: ', style: TextStyle(color: context.colors.error, fontWeight: FontWeight.w600)), TextSpan(text: text)])),

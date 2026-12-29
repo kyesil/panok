@@ -1,5 +1,5 @@
 import { createReadStream } from "node:fs";
-import { mkdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
@@ -13,6 +13,7 @@ export interface Storage {
   /** Where the client should PUT the bytes. */
   upload(file: { id: string; key: string; mime: string; size: number }): Promise<Upload>;
   size(key: string): Promise<number | null>;
+  read(key: string): Promise<Uint8Array>;
   download(key: string, disposition: string, mime: string): Promise<Download>;
   remove(key: string): Promise<void>;
 }
@@ -38,6 +39,7 @@ const remote: Storage = {
       throw error;
     }
   },
+  async read(key) { return (await s3().send(new GetObjectCommand({ Bucket: env.s3.bucket, Key: key }))).Body!.transformToByteArray(); },
   async download(key, disposition, mime) {
     const command = new GetObjectCommand({ Bucket: env.s3.bucket, Key: key, ResponseContentDisposition: disposition, ResponseContentType: mime });
     return { redirect: await getSignedUrl(s3(), command, { expiresIn: 300 }) };
@@ -56,6 +58,7 @@ function locate(key: string) {
 const local: Storage = {
   async upload({ id, mime }) { return { url: `${env.appUrl}/api/uploads/${id}`, headers: { "content-type": mime } }; },
   async size(key) { try { return (await stat(locate(key))).size; } catch { return null; } },
+  read: (key) => readFile(locate(key)),
   async download(key) {
     const file = locate(key);
     return { stream: Readable.toWeb(createReadStream(file)) as unknown as ReadableStream, size: (await stat(file)).size };

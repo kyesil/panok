@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import { api } from "../api";
 import { errorText, queryClient, useMe, useS, useSend } from "../data";
-import { Dialog, DialogHead, Field } from "./base";
+import { Dialog, DialogHead, Field, KeepOpen } from "./base";
 import { toast } from "./toast";
 
 export type Reported = { kind: "comment" | "file" | "person"; targetId: string; person: { id: string; name: string } | null };
@@ -30,7 +30,7 @@ export function ReportDialog({ kind, targetId, person, onClose }: Reported & { o
         event.preventDefault(); setBusy(true);
         if (await send("POST", "/reports", { kind, targetId, reason, note: note || null })) { if (also && person) await block(person.id, true); toast({ text: s.reported }); onClose(); } else setBusy(false);
       }}>
-        <p className="text-sm text-muted">{s.reportHint}</p>
+        <KeepOpen dirty={!!note.trim()} /><p className="text-sm text-muted">{s.reportHint}</p>
         <fieldset><legend className="mb-1 text-sm font-medium">{s.reason}</legend>{(Object.keys(s.reasons) as (keyof typeof s.reasons)[]).map((key) => <label key={key} className="flex min-h-9 items-center gap-2.5 max-md:min-h-11"><input type="radio" name="reason" required className="radio radio-sm" checked={reason === key} onChange={() => setReason(key)} />{s.reasons[key]}</label>)}</fieldset>
         <Field label={`${s.reportNote} (${s.optional})`}><textarea rows={2} maxLength={1000} className="textarea w-full max-md:text-base" value={note} onChange={(event) => setNote(event.target.value)} /></Field>
         {person && !blocked.some((item) => item.id === person.id) && <label className="flex items-start gap-2.5"><input type="checkbox" className="checkbox checkbox-sm mt-0.5" checked={also} onChange={(event) => setAlso(event.target.checked)} /><span>{s.blockAlso(person.name)}{also && <span className="mt-0.5 block text-sm text-muted">{s.blockAsk(person.name)}</span>}</span></label>}

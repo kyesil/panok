@@ -4,10 +4,16 @@ import { env } from "../env";
 import { AppError, found } from "../errors";
 import type { Ctx } from "../services/access";
 import { addComment, createCard, getCard, listActivity, listCards, moveCard, plainText, type CardFilter, type CardSummary } from "../services/cards";
+import { listFiles, readFile, readFiles } from "../services/files";
 import { bootstrap } from "../services/workspaces";
 
 /** Limits set by the caller, never by the model: a tool argument can narrow them but not widen them. */
 export type ToolScope = { boardId?: string; timeZone: string; locale: "tr" | "en" };
+
+/** A result that has to be looked at. How it is handed over depends on who asks. */
+export class Media {
+  constructor(readonly note: string, readonly name: string, readonly mime: string, readonly base64: string) {}
+}
 
 type Tool<S extends z.ZodObject = z.ZodObject> = {
   name: string; title: string; description: string; write?: boolean; input: S;
@@ -101,10 +107,49 @@ export const TOOLS: Tool[] = [
         subtasks: card.subtasks.map((item) => ({ title: item.title, done: !!item.doneAt, doing: name(item.assigneeId) })),
         contact: world.contacts.find((contact) => contact.id === card.contactId),
         institution_details: world.organizations.find((item) => item.id === card.organizationId),
-        files: card.files.map(({ name, size }) => ({ name, size })),
+        files: card.files.map(({ id, name, size }) => ({ id, name, size })),
         comments: card.comments.slice(0, 30).map((item) => ({ by: item.isAi ? "Panok AI" : item.author, at: item.createdAt, text: clip(plainText(item.body), 1500) })),
         history: card.activity.slice(0, 30).map((item) => `${item.createdAt.toISOString()} ${item.actor ?? "Panok"}: ${plainText(describeActivity(scope.locale, item.type, item.data, scope.timeZone))}`),
       };
+    },
+  }),
+  tool({
+    name: "search_files", title: "Find files",
+    description: "Finds files attached to cards or added to the workspace, newest first. Words are looked for in the file name, in the card's title and inside the text of PDF, Word, Excel, PowerPoint and text files; all words must match. Without words it lists the files. Follow with read_file to answer from what a file says.",
+    input: z.object({
+      text: z.string().max(200).optional().describe("A few words, not a sentence. Turkish letters and case do not matter."),
+      kind: z.enum(["image", "document", "other"]).optional(), card_id: z.uuid().optional(), board_id: z.uuid().optional(),
+      limit: z.number().int().min(1).max(50).default(20), offset: z.number().int().min(0).default(0),
+    }),
+    async run(ctx, input, scope) {
+      const world = await bootstrap(ctx);
+      const board = boardIn(world, scope, input.board_id);
+      await readFiles(ctx.workspaceId);
+      const { total, files } = await listFiles(ctx, { q: input.text, kind: input.kind, cardId: input.card_id, boardId: board?.id, limit: input.limit, offset: input.offset });
+      return { total, shown: files.length, files: files.map((file) => ({
+        id: file.id, name: file.name, type: file.mime, size: file.size, added: file.createdAt, by: world.members.find((member) => member.id === file.uploaderId)?.name,
+        card: file.cardId ? `#${file.cardNumber} ${file.cardTitle}` : undefined, card_id: file.cardId ?? undefined, has_text: file.readable ?? undefined, found_in_text: file.glimpse ?? undefined,
+        url: file.cardId ? `${env.appUrl}/ui/w/${world.id}/c/${file.cardId}` : `${env.appUrl}/ui/w/${world.id}/files`,
+      })) };
+    },
+  }),
+  tool({
+    name: "read_file", title: "Read a file",
+    description: "Reads a file found with search_files or get_card: the text of PDF, Word, Excel, PowerPoint and text files, a part at a time, or the picture itself for photos and scanned PDFs. Go on with `from` set to `next_from` when the answer may stand further on.",
+    input: z.object({ file_id: z.uuid(), from: z.number().int().min(0).default(0).describe("Where in the text to start, in characters") }),
+    async run(ctx, input, scope) {
+      if (scope.boardId && !(await listFiles(ctx, { ids: [input.file_id], boardId: scope.boardId, limit: 1 })).total) throw new AppError("not_found");
+      const file = await readFile(ctx, input.file_id);
+      const about = { name: file.name, type: file.mime, size: file.size };
+      if (file.text) {
+        const end = input.from + 24_000;
+        return { ...about, characters: file.text.length, next_from: end < file.text.length ? end : undefined, text: file.text.slice(input.from, end) };
+      }
+      const image = /^image\/(png|jpe?g|gif|webp)$/.test(file.mime), scan = file.mime === "application/pdf";
+      if (!image && !scan) return { ...about, unreadable: "Nothing in this kind of file can be read here. Only its name and card are known." };
+      // What providers take in one piece, with room for the encoding.
+      if (file.size > (image ? 3_700_000 : 15_000_000)) return { ...about, unreadable: "Too large to look at." };
+      return new Media(JSON.stringify(about), file.name, file.mime === "image/jpg" ? "image/jpeg" : file.mime, Buffer.from(await file.bytes()).toString("base64"));
     },
   }),
   tool({

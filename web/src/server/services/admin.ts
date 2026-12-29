@@ -138,9 +138,9 @@ export async function resolveReport(actor: Actor, id: string, resolved: boolean)
 export async function removeReported(actor: Actor, id: string) {
   const report = found((await db.select().from(t.reports).where(eq(t.reports.id, id)))[0]);
   const { kind, cardId, targetId, workspaceId } = report;
-  if (!workspaceId || !cardId || !targetId || (kind !== "comment" && kind !== "file")) throw new AppError("invalid");
+  if (!workspaceId || !targetId || !(kind === "file" || (kind === "comment" && cardId))) throw new AppError("invalid");
   await mutate({ workspaceId, userId: null, name: "Panok", via: "web" }, async (m) => {
-    await (kind === "comment" ? eraseComment : eraseFile)(m, cardId, targetId);
+    await (kind === "comment" ? eraseComment(m, cardId!, targetId) : eraseFile(m, cardId, targetId));
     await m.tx.update(t.reports).set({ resolvedAt: new Date(), resolvedBy: actor.userId }).where(and(eq(t.reports.targetId, targetId), isNull(t.reports.resolvedAt)));
     await record(m.tx, "report.removed", { actorId: actor.userId, subjectId: report.subjectId, workspaceId });
   });

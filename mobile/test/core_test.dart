@@ -6,6 +6,7 @@ import 'package:panok/core/dates.dart';
 import 'package:panok/core/device.dart';
 import 'package:panok/core/i18n.dart';
 import 'package:panok/core/models.dart';
+import 'package:panok/core/recent.dart';
 
 void main() {
   test('a phone names itself in plain letters', () {
@@ -59,6 +60,16 @@ void main() {
     final ids = {for (var i = 0; i < 200; i++) newId()};
     expect(ids.length, 200);
     expect(ids.every(RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$').hasMatch), isTrue);
+  });
+
+  test('searches are remembered newest first, once each, and can be forgotten', () {
+    var prefs = <String, dynamic>{};
+    void go(String text, String id) => prefs = {...prefs, ...rememberSearch(prefs, 'w', text, (kind: 'card', id: id))};
+    go(' ölçüm ', '1'); go('teklif', '2'); go('Teklif', '1'); go('a', '3');
+    expect(searchedWords(prefs, 'w'), ['Teklif', 'ölçüm']);
+    expect([for (final item in foundBefore(prefs, 'w')) item.id], ['3', '1', '2']);
+    expect(searchedWords(prefs, 'other'), isEmpty);
+    expect(forgetSearches('w').values, everyElement(isNull));
   });
 
   test('Turkish letters: search and initials', () {

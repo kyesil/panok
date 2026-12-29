@@ -58,10 +58,10 @@ class _ComposerState extends State<Composer> {
     String called(MemberData member) => ws.members.any((other) => other.id != member.id && other.name == member.name) ? '${member.name} (${member.email.split('@').first})' : member.name;
     final people = word == null ? const <(String, String)>[] : [for (final member in ws.members) if (member.id != session.userId) (member.id, called(member)), if (!onPhone) ('panok', 'Panok')].where((person) => fold(person.$2).startsWith(word) || fold(person.$2).split(' ').any((part) => part.startsWith(word))).take(5).toList();
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      if (people.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 6), child: Panel(margin: EdgeInsets.zero, child: Lines([for (final (id, name) in people) ListTile(dense: true, minTileHeight: 46, leading: Avatar(id: id == 'panok' ? null : id, name: name), title: Text(name, style: context.type.bodyMedium), onTap: () => _pick(id, name))]))),
+      if (people.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 3), child: Panel(margin: EdgeInsets.zero, child: Lines([for (final (id, name) in people) ListTile(dense: true, minTileHeight: 46, leading: Avatar(id: id == 'panok' ? null : id, name: name), title: Text(name, style: context.type.bodyMedium), onTap: () => _pick(id, name))]))),
       TextField(
         controller: _text, focusNode: widget.focus, autofocus: widget.autofocus, minLines: 1, maxLines: 7, maxLength: 9000, onChanged: _look, textCapitalization: TextCapitalization.sentences, keyboardType: TextInputType.multiline,
-        decoration: InputDecoration(hintText: t('writeComment'), counterText: '', suffixIcon: _busy ? const Padding(padding: EdgeInsets.all(14), child: SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))) : IconButton(onPressed: _text.text.trim().isEmpty ? null : _send, tooltip: t('send'), color: context.colors.primary, icon: const Icon(LucideIcons.sendHorizontal, size: 20))),
+        decoration: InputDecoration(hintText: t('writeComment'), counterText: '', suffixIcon: _busy ? const Padding(padding: EdgeInsets.all(7), child: SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))) : IconButton(onPressed: _text.text.trim().isEmpty ? null : _send, tooltip: t('send'), color: context.colors.primary, icon: const Icon(LucideIcons.sendHorizontal, size: 20))),
       ),
     ]);
   }
@@ -115,7 +115,7 @@ class _RichBodyState extends State<RichBody> {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [for (final line in lines) _line(line)]);
   }
   Widget _line(String line) {
-    if (line.trim().isEmpty) return const SizedBox(height: 8);
+    if (line.trim().isEmpty) return const SizedBox(height: 4);
     final item = RegExp(r'^\s*([-*•]|\d+[.)])\s+(.*)$').firstMatch(line), head = RegExp(r'^#{1,6}\s+(.*)$').firstMatch(line);
     if (item != null) return Padding(padding: const EdgeInsets.only(top: 2), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [SizedBox(width: 22, child: Text(RegExp(r'\d').hasMatch(item[1]!) ? item[1]! : '•')), Expanded(child: Text.rich(TextSpan(children: _spans(item[2]!))))]));
     return Text.rich(TextSpan(children: _spans(head?[1] ?? line)), style: head == null ? null : context.type.titleSmall);

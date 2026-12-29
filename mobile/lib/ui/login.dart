@@ -54,7 +54,7 @@ class _LoginScreenState extends State<LoginScreen> {
     body: SafeArea(child: Stack(children: [
       if (accounts.session != null) IconButton(onPressed: accounts.stopAdding, tooltip: t('back'), icon: const Icon(LucideIcons.arrowLeft)),
       Center(child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(12),
         child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 400), child: AutofillGroup(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Align(alignment: Alignment.centerLeft, child: Semantics(
             label: 'Panok', image: true, onLongPressHint: t('server'),
@@ -63,12 +63,12 @@ class _LoginScreenState extends State<LoginScreen> {
               child: ClipRRect(borderRadius: BorderRadius.circular(18), child: Image.asset('assets/brand/icon.png', width: 76, height: 76, excludeFromSemantics: true)),
             ),
           )),
-          const SizedBox(height: 24),
+          const SizedBox(height: 12),
           Semantics(header: true, child: Text(t('signInTitle'), style: context.type.headlineMedium)),
-          if (accounts.bringsWork) Padding(padding: const EdgeInsets.only(top: 8), child: Text(t('bringsWork'), style: context.type.bodyMedium!.copyWith(color: context.shades.muted))),
-          const SizedBox(height: 24),
+          if (accounts.bringsWork) Padding(padding: const EdgeInsets.only(top: 4), child: Text(t('bringsWork'), style: context.type.bodyMedium!.copyWith(color: context.shades.muted))),
+          const SizedBox(height: 12),
           AnimatedSize(duration: const Duration(milliseconds: 200), curve: Curves.easeOutCubic, alignment: Alignment.topCenter, child: !_asksHost ? const SizedBox(width: double.infinity) : Padding(
-            padding: const EdgeInsets.only(bottom: 14, top: 6),
+            padding: const EdgeInsets.only(bottom: 7, top: 3),
             child: TextField(
               controller: _host, keyboardType: TextInputType.url, autocorrect: false, textInputAction: TextInputAction.next,
               decoration: InputDecoration(labelText: t('server'), helperText: t('serverHint'), errorText: _hostError, prefixIcon: const Icon(LucideIcons.server, size: 19),
@@ -77,22 +77,22 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
           )),
           TextField(controller: _email, keyboardType: TextInputType.emailAddress, autocorrect: false, autofillHints: const [AutofillHints.username], textInputAction: TextInputAction.next, decoration: InputDecoration(labelText: t('email'))),
-          const SizedBox(height: 14),
+          const SizedBox(height: 7),
           TextField(
             controller: _password, obscureText: _hidden, autofillHints: const [AutofillHints.password], textInputAction: TextInputAction.done, onSubmitted: (_) => _enter(),
             decoration: InputDecoration(labelText: t('password'), suffixIcon: IconButton(tooltip: t(_hidden ? 'show' : 'hide'), icon: Icon(_hidden ? LucideIcons.eye : LucideIcons.eyeOff, size: 19), onPressed: () => setState(() => _hidden = !_hidden))),
           ),
-          if (_error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Semantics(liveRegion: true, child: Text(_error!, style: context.type.bodyMedium!.copyWith(color: context.colors.error)))),
-          const SizedBox(height: 20),
+          if (_error != null) Padding(padding: const EdgeInsets.only(top: 6), child: Semantics(liveRegion: true, child: Text(_error!, style: context.type.bodyMedium!.copyWith(color: context.colors.error)))),
+          const SizedBox(height: 10),
           FilledButton(onPressed: _busy ? null : _enter, child: _busy ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)) : Text(t('signIn'))),
-          const SizedBox(height: 6),
+          const SizedBox(height: 3),
           TextButton(onPressed: () { final server = _asksHost ? parseServer(_host.text) : Uri.parse(defaultServer); if (server != null) openUrl(server.resolve('/forgot?lang=$language')); }, child: Text(t('forgot'))),
           if (accounts.phone == null) ...[
-            const SizedBox(height: 10),
+            const SizedBox(height: 5),
             OutlinedButton(onPressed: _busy ? null : () => attempt(() async { await accounts.stayOnPhone(); return true; }), child: Text(t('withoutAccount'))),
-            Padding(padding: const EdgeInsets.only(top: 8, bottom: 8), child: Text(t('withoutAccountHint'), textAlign: TextAlign.center, style: context.type.bodySmall)),
+            Padding(padding: const EdgeInsets.only(top: 4, bottom: 4), child: Text(t('withoutAccountHint'), textAlign: TextAlign.center, style: context.type.bodySmall)),
           ],
-          Padding(padding: const EdgeInsets.only(top: 8), child: Text(t('inviteOnly'), textAlign: TextAlign.center, style: context.type.bodySmall)),
+          Padding(padding: const EdgeInsets.only(top: 4), child: Text(t('inviteOnly'), textAlign: TextAlign.center, style: context.type.bodySmall)),
           for (final account in accounts.list.where((item) => item.token != null && item != accounts.session?.account)) ListTile(leading: Avatar(id: account.userId, name: account.name), title: Text(account.name), subtitle: Text(placeOf(account)), onTap: () => accounts.use(account)),
         ]))),
       )),

@@ -122,7 +122,8 @@ export const organizations = pgTable("organizations", {
 export const contacts = pgTable("contacts", {
   id: id(),
   workspaceId: uuid("workspace_id").notNull(),
-  organizationId: uuid("organization_id").notNull(),
+  /** Empty for someone who belongs to no institution. */
+  organizationId: uuid("organization_id"),
   name: text("name").notNull(),
   title: text("title"),
   phone: text("phone"),
@@ -229,8 +230,9 @@ export const comments = pgTable("comments", {
 
 export const attachments = pgTable("attachments", {
   id: id(),
-  workspaceId: uuid("workspace_id").notNull(),
-  cardId: uuid("card_id").notNull(),
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  /** Null: added to the workspace's files, not to a card. */
+  cardId: uuid("card_id"),
   uploaderId: uuid("uploader_id").references(() => users.id, { onDelete: "set null" }),
   name: text("name").notNull(),
   mime: text("mime").notNull(),
@@ -238,7 +240,14 @@ export const attachments = pgTable("attachments", {
   storageKey: text("storage_key").notNull().unique(),
   status: text("status").$type<"pending" | "ready">().notNull().default("pending"),
   createdAt: createdAt(),
-}, (t) => [cardRef(t, "attachments_card"), index("attachments_card_idx").on(t.cardId)]);
+}, (t) => [cardRef(t, "attachments_card"), index("attachments_card_idx").on(t.cardId), index("attachments_workspace_idx").on(t.workspaceId, t.createdAt)]);
+
+/** What is written in a file, to search in and for the assistant to read. A row with a null text says that there is none. */
+export const fileTexts = pgTable("file_texts", {
+  fileId: uuid("file_id").primaryKey().references(() => attachments.id, { onDelete: "cascade" }),
+  text: text("text"),
+  createdAt: createdAt(),
+});
 
 /** Stored objects nothing points to any more, until they are really gone. */
 export const trash = pgTable("trashed_files", { key: text("key").primaryKey(), createdAt: createdAt() });
@@ -318,32 +327,75 @@ export const apiKeys = pgTable("api_keys", {
   foreignKey({ columns: [t.workspaceId, t.userId], foreignColumns: [members.workspaceId, members.userId], name: "api_keys_member" }).onDelete("cascade"),
 ]);
 
-export type AiProvider = "anthropic" | "openai" | "huggingface";
+/** The workspace's own key. `provider` is the id of a preset in lib/ai-presets. */
 export const aiSettings = pgTable("ai_settings", {
   workspaceId: uuid("workspace_id").primaryKey().references(() => workspaces.id, { onDelete: "cascade" }),
-  provider: text("provider").$type<AiProvider>().notNull(),
+  provider: text("provider").notNull(),
   model: text("model").notNull(),
   keySealed: text("key_sealed").notNull(),
   keyHint: text("key_hint").notNull(),
   updatedAt: at("updated_at").notNull().defaultNow(),
 });
 
-/** Keys an administrator put in for the whole server, one for each provider. A workspace's own key goes before them. */
-export const serverAiKeys = pgTable("server_ai_keys", {
-  provider: text("provider").$type<AiProvider>().primaryKey(),
+/** Connections an administrator set up for the whole server. A workspace's own key goes before them. */
+export const aiProviders = pgTable("ai_providers", {
+  id: id(),
+  name: text("name").notNull(),
+  preset: text("preset").notNull(),
+  /** Null: the preset's own address. */
+  baseUrl: text("base_url"),
   model: text("model").notNull(),
-  keySealed: text("key_sealed").notNull(),
-  keyHint: text("key_hint").notNull(),
+  /** How much the model can take in at once. Null: nothing is cut. */
+  contextTokens: integer("context_tokens"),
+  /** Null for servers that ask for no key. */
+  keySealed: text("key_sealed"),
+  keyHint: text("key_hint"),
+  enabled: boolean("enabled").notNull().default(true),
+  createdAt: createdAt(),
   updatedAt: at("updated_at").notNull().defaultNow(),
 });
-/** One row: which of those keys is in use, and what the assistant has to keep to everywhere. */
+/** One row: which of those connections answers unless someone chooses another, and what the assistant has to keep to everywhere. */
 export const serverAi = pgTable("server_ai", {
   id: integer("id").primaryKey().default(1),
-  provider: text("provider").$type<AiProvider>().references(() => serverAiKeys.provider, { onDelete: "set null" }),
+  providerId: uuid("provider_id").references(() => aiProviders.id, { onDelete: "set null" }),
+  /** Tells this installation apart when people sign in with ChatGPT. Never changes. */
+  hostId: uuid("host_id").notNull().defaultRandom(),
   /** Null: the rules Panok comes with. */
   rules: text("rules"),
   updatedAt: at("updated_at").notNull().defaultNow(),
 });
+
+/** Someone's own ChatGPT plan, used for their own questions only. */
+export const chatgptPlans = pgTable("chatgpt_plans", {
+  userId: uuid("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  /** Issued by OpenAI at the first sign-in and kept for the next ones. */
+  clientId: text("client_id"),
+  subject: text("subject"),
+  email: text("email"),
+  model: text("model"),
+  /** A sign-in under way: state, nonce and verifier. */
+  attemptSealed: text("attempt_sealed"),
+  /** Access, refresh and ID token. Null when signed out. */
+  tokensSealed: text("tokens_sealed"),
+  expiresAt: at("expires_at"),
+  updatedAt: at("updated_at").notNull().defaultNow(),
+});
+
+/** A conversation with Panok. Only the person who asked sees it. */
+export const talks = pgTable("talks", {
+  id: id(),
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  /** Limited to one board. Goes with it, since the answers speak of nothing else. */
+  boardId: uuid("board_id").references(() => boards.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  turns: jsonb("turns").$type<{ role: "user" | "assistant"; content: string }[]>().notNull(),
+  /** Set while an answer is being looked for. */
+  askedAt: at("asked_at"),
+  failed: jsonb("failed").$type<{ code: string; message: string | null }>(),
+  createdAt: createdAt(),
+  updatedAt: at("updated_at").notNull().defaultNow(),
+}, (t) => [index("talks_recent").on(t.userId, t.workspaceId, t.updatedAt)]);
 
 /** Whose comments and notifications someone does not want to see. */
 export const blocks = pgTable("user_blocks", {

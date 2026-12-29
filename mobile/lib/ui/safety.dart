@@ -61,13 +61,13 @@ class _ReportState extends State<_Report> {
   Widget build(BuildContext context) {
     final person = widget.person;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 6), child: Text(t('reportHint'), style: context.type.bodyMedium!.copyWith(color: context.shades.muted))),
+      Padding(padding: const EdgeInsets.fromLTRB(8, 0, 8, 3), child: Text(t('reportHint'), style: context.type.bodyMedium!.copyWith(color: context.shades.muted))),
       RadioGroup<String>(groupValue: _reason, onChanged: (value) => setState(() => _reason = value), child: Column(children: [
         for (final (key, name) in [('rude', t('reasons.rude')), ('private', t('reasons.private')), ('unrelated', t('reasons.unrelated')), ('other', t('reasons.other'))]) RadioListTile<String>(value: key, title: Text(name)),
       ])),
-      Padding(padding: const EdgeInsets.fromLTRB(16, 6, 16, 6), child: TextField(controller: _note, maxLength: 1000, minLines: 1, maxLines: 4, textCapitalization: TextCapitalization.sentences, decoration: InputDecoration(labelText: '${t('reportNote')} (${t('optional')})', counterText: ''))),
+      Padding(padding: const EdgeInsets.fromLTRB(8, 3, 8, 3), child: TextField(controller: _note, maxLength: 1000, minLines: 1, maxLines: 4, textCapitalization: TextCapitalization.sentences, decoration: InputDecoration(labelText: '${t('reportNote')} (${t('optional')})', counterText: ''))),
       if (person != null && !isBlocked(person.id)) CheckboxListTile(value: _also, onChanged: (on) => setState(() => _also = on == true), controlAffinity: ListTileControlAffinity.leading, title: Text(t('blockAlso', person.name)), subtitle: _also ? Text(t('blockAsk', person.name)) : null),
-      Padding(padding: const EdgeInsets.fromLTRB(16, 10, 16, 16), child: FilledButton(onPressed: _reason == null || _busy ? null : _send, child: Text(t('reportSend')))),
+      Padding(padding: const EdgeInsets.fromLTRB(8, 5, 8, 8), child: FilledButton(onPressed: _reason == null || _busy ? null : _send, child: Text(t('reportSend')))),
     ]);
   }
 }

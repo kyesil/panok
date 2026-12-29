@@ -1,5 +1,5 @@
 import { QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, Building2, CalendarDays, Check, ChevronsUpDown, House, Layers, LayoutGrid, LogOut, Plus, Search, Settings, ShieldCheck, Sparkles, User, type IconNode } from "lucide";
+import { Bell, Building2, CalendarDays, Check, ChevronDown, ChevronsUpDown, FolderOpen, House, Layers, LayoutGrid, LogOut, Plus, Search, Settings, ShieldCheck, Sparkles, User, type IconNode } from "lucide";
 import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, Redirect, Route, Router, Switch, useLocation, useRoute } from "wouter";
 import { localeOf } from "../lib/describe";
@@ -9,12 +9,13 @@ import { NewCard } from "./card/create";
 import { deviceLocale, errorText, LocaleProvider, MeProvider, queryClient, useMe, useMeQuery, useNotifications, useOpenCard, usePath, useS, useSend, useWs, WsProvider } from "./data";
 import { Avatar, Bone, Dialog, DialogHead, Empty, Field, Icon, IconButton, Logo, MenuItem, MenuLine, MenuTitle, Popover, Swatches } from "./parts/base";
 import { Toasts } from "./parts/toast";
-import { AskDialog } from "./views/ask";
+import { AskView } from "./views/ask";
 import { BoardView } from "./views/board";
 import { CalendarView } from "./views/calendar";
 import { CardsView } from "./views/cards";
 import { ShellContext, Head, type Shell } from "./views/head";
 import { HomeView } from "./views/home";
+import { FilesView } from "./views/files";
 import { InboxView } from "./views/inbox";
 import { OrganizationsView } from "./views/organizations";
 import { ProfileView } from "./views/profile";
@@ -42,6 +43,8 @@ function Start() {
       <Switch>
         <Route path="/w/:ws/*?">{(params) => <Open key={params.ws} id={params.ws} />}</Route>
         <Route path="/admin/:section?">{(params) => <Redirect to={me.user.lastWorkspaceId ? `/w/${me.user.lastWorkspaceId}/admin/${params.section ?? ""}` : "/"} replace />}</Route>
+        {/* Someone coming back from OpenAI brings the answer along in the address. */}
+        <Route path="/profile/:section?">{(params) => <Redirect to={me.user.lastWorkspaceId ? `/w/${me.user.lastWorkspaceId}/profile/${params.section ?? ""}${location.search}` : "/"} replace />}</Route>
         <Route>{me.user.lastWorkspaceId ? <Redirect to={`/w/${me.user.lastWorkspaceId}`} replace /> : <Splash />}</Route>
       </Switch>
       <Toasts />
@@ -74,7 +77,7 @@ function Frame() {
   const { cardId } = useOpenCard();
   const [location] = useLocation();
   const [, board] = useRoute<{ ws: string; id: string }>("/w/:ws/b/:id");
-  const [layer, setLayer] = useState<{ kind: "search" | "ask" | "board" | "workspace" } | { kind: "card"; day?: string; organizationId?: string } | null>(null);
+  const [layer, setLayer] = useState<{ kind: "search" | "board" | "workspace" } | { kind: "card"; day?: string; organizationId?: string } | null>(null);
   const close = () => setLayer(null);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") { event.preventDefault(); setLayer({ kind: "search" }); } };
@@ -83,14 +86,15 @@ function Frame() {
   }, []);
   useEffect(() => { document.querySelector("main")?.scrollTo(0, 0); }, [location]);
   const shell = useMemo<Shell>(() => ({
-    newCard: (options) => setLayer({ kind: "card", ...options }), search: () => setLayer({ kind: "search" }), ask: () => setLayer({ kind: "ask" }),
-    account: <AccountMenu onNewWorkspace={() => setLayer({ kind: "workspace" })} onAsk={() => setLayer({ kind: "ask" })} />,
+    newCard: (options) => setLayer({ kind: "card", ...options }), search: () => setLayer({ kind: "search" }), newBoard: () => setLayer({ kind: "board" }),
+    switcher: <Switcher onNew={() => setLayer({ kind: "workspace" })} />,
+    account: <AccountMenu onNewWorkspace={() => setLayer({ kind: "workspace" })} />,
   }), []);
   return (
     <ShellContext value={shell}>
       <a href="#main" className="btn btn-primary btn-sm fixed top-2 left-2 z-50 -translate-y-16 focus:translate-y-0">{s.home}</a>
       <div className="flex h-dvh">
-        <Sidebar onSearch={shell.search} onAsk={shell.ask} onNewBoard={() => setLayer({ kind: "board" })} onNewWorkspace={() => setLayer({ kind: "workspace" })} />
+        <Sidebar onSearch={shell.search} onNewBoard={() => setLayer({ kind: "board" })} onNewWorkspace={() => setLayer({ kind: "workspace" })} />
         <main id="main" tabIndex={-1} className="flex min-w-0 flex-1 flex-col overflow-y-auto outline-none max-md:pb-[calc(3.75rem+env(safe-area-inset-bottom))]">
           <Switch>
             <Route path={`/w/${id}`}><HomeView /></Route>
@@ -98,6 +102,8 @@ function Frame() {
             <Route path={`/w/${id}/boards`}><BoardsView onNew={() => setLayer({ kind: "board" })} /></Route>
             <Route path={`/w/${id}/cards`}><CardsView /></Route>
             <Route path={`/w/${id}/calendar`}><CalendarView /></Route>
+            <Route path={`/w/${id}/files`}><FilesView /></Route>
+            <Route path={`/w/${id}/ask/:talk?`}>{(params) => <AskView talk={params.talk} />}</Route>
             <Route path={`/w/${id}/inbox`}><InboxView /></Route>
             <Route path={`/w/${id}/organizations/:org?`}>{(params) => <OrganizationsView id={params.org} />}</Route>
             <Route path={`/w/${id}/profile/:section?`}>{(params) => <ProfileView section={params.section} />}</Route>
@@ -112,7 +118,6 @@ function Frame() {
       <Tabs />
       {cardId && <CardDialog key={cardId} id={cardId} />}
       {layer?.kind === "search" && <SearchDialog onClose={close} />}
-      {layer?.kind === "ask" && <AskDialog boardId={board?.id} onClose={close} />}
       {layer?.kind === "card" && <NewCard boardId={board?.id} day={layer.day} organizationId={layer.organizationId} onClose={close} />}
       {layer?.kind === "board" && <NewBoard onClose={close} />}
       {layer?.kind === "workspace" && <NewWorkspace onClose={close} />}
@@ -145,7 +150,7 @@ function Workspaces({ close, onNew }: { close: () => void; onNew: () => void }) 
   return <><MenuTitle>{s.workspaces}</MenuTitle>{workspaces.map((item) => <MenuItem key={item.id} active={item.id === id} hint={item.id === id ? <Icon of={Check} size={16} /> : undefined} onClick={() => { close(); navigate(`/w/${item.id}`); }}>{item.name}</MenuItem>)}<MenuItem icon={<Icon of={Plus} />} onClick={() => { close(); onNew(); }}>{s.newWorkspace}</MenuItem></>;
 }
 
-function Sidebar({ onSearch, onAsk, onNewBoard, onNewWorkspace }: { onSearch: () => void; onAsk: () => void; onNewBoard: () => void; onNewWorkspace: () => void }) {
+function Sidebar({ onSearch, onNewBoard, onNewWorkspace }: { onSearch: () => void; onNewBoard: () => void; onNewWorkspace: () => void }) {
   const s = useS();
   const path = usePath();
   const { ws } = useWs();
@@ -158,12 +163,14 @@ function Sidebar({ onSearch, onAsk, onNewBoard, onNewWorkspace }: { onSearch: ()
       <button type="button" onClick={onSearch} className="mb-1 flex h-9 items-center gap-2.5 rounded-field px-2.5 text-sm text-muted hover:bg-base-content/[.05]"><Icon of={Search} /><span className="flex-1 text-left">{s.searchShort}</span><kbd className="font-sans text-xs">Ctrl K</kbd></button>
       <Item exact href={path()} icon={<Icon of={House} />}>{s.home}</Item>
       <Item href={path("/inbox")} icon={<Icon of={Bell} />} count={news?.unread}>{s.inbox}</Item>
+      <Item href={path("/ask")} icon={<Icon of={Sparkles} />}>{s.askPanok}</Item>
       <Item href={path("/cards")} icon={<Icon of={Layers} />}>{s.cards}</Item>
+      <Item href={path("/files")} icon={<Icon of={FolderOpen} />}>{s.files}</Item>
       <Item href={path("/calendar")} icon={<Icon of={CalendarDays} />}>{s.calendar}</Item>
       <Item href={path("/organizations")} icon={<Icon of={Building2} />}>{s.organizations}</Item>
       <div className="mt-5 mb-1 flex items-center justify-between pl-2.5"><h2 className="text-xs font-medium text-muted">{s.boards}</h2><IconButton of={Plus} size={16} label={s.newBoard} onClick={onNewBoard} /></div>
       <div className="min-h-0 flex-1 overflow-y-auto">{ws.boards.map((board) => <div key={board.id} data-hue={board.color}><Item href={path(`/b/${board.id}`)} icon={<span className="mx-0.5 grid size-3.5 place-items-center"><span className="tint-dot size-3 rounded-[4px]" /></span>}>{board.name}</Item></div>)}</div>
-      <button type="button" onClick={onAsk} className="mt-2 flex h-9 items-center gap-2.5 rounded-field px-2.5 text-sm font-medium text-base-content/80 hover:bg-base-content/[.05]"><Icon of={Sparkles} />{s.askPanok}</button>
+      <div className="h-2" />
       <Item href={path("/settings")} icon={<Icon of={Settings} />}>{s.settings}</Item>
       {user.isAdmin && <Item href={path("/admin")} icon={<Icon of={ShieldCheck} />} count={openReports}>{s.admin}</Item>}
       <AccountRow />
@@ -181,34 +188,49 @@ function AccountRow() {
   return <div className="mt-2 flex items-center gap-1 border-t border-line pt-2"><Link href={path("/profile")} aria-current={here ? "page" : undefined} title={s.profile} className={`flex h-10 min-w-0 flex-1 items-center gap-2.5 rounded-field px-2 text-sm font-medium transition-colors duration-150 ${here ? "bg-base-content/[.08]" : "hover:bg-base-content/[.05]"}`}><Avatar id={user.id} name={user.name} size={28} /><span className="min-w-0 flex-1 truncate">{user.name}</span></Link><IconButton of={LogOut} size={16} label={s.signOut} onClick={() => void signOut()} /></div>;
 }
 
-/** Everything the phone's four tabs leave out. */
-function AccountMenu({ onNewWorkspace, onAsk }: { onNewWorkspace: () => void; onAsk: () => void }) {
+/** On a phone the home screen is headed by the workspace itself. */
+function Switcher({ onNew }: { onNew: () => void }) {
+  const s = useS();
+  const { ws } = useWs();
+  return <Popover label={s.workspaces} width={260} button={(props) => <button type="button" className="flex min-h-11 max-w-full items-center gap-1" {...props}><span className="min-w-0 truncate">{ws.name}</span><Icon of={ChevronDown} size={18} className="shrink-0 text-muted" /></button>}>{(close) => <Workspaces close={close} onNew={onNew} />}</Popover>;
+}
+
+/** Everything the phone's five tabs leave out. */
+function AccountMenu({ onNewWorkspace }: { onNewWorkspace: () => void }) {
   const s = useS();
   const path = usePath();
   const { user } = useMe();
   const [, navigate] = useLocation();
+  const { data: news } = useNotifications();
   const go = (close: () => void, to: string) => () => { close(); navigate(path(to)); };
-  return (
+  return (<span className="flex items-center">
+    <Link href={path("/inbox")} aria-label={news?.unread ? `${s.inbox}: ${news.unread}` : s.inbox} className="relative grid size-11 place-items-center rounded-full"><Icon of={Bell} size={21} />{!!news?.unread && <span className="tabular absolute top-1 left-[calc(50%+.1rem)] rounded-full bg-primary px-1.5 text-[.68rem] leading-4 font-semibold text-primary-content">{news.unread > 99 ? "99+" : news.unread}</span>}</Link>
     <Popover align="end" label={s.account} button={(props) => <button type="button" className="grid size-11 place-items-center rounded-full" aria-label={s.account} {...props}><Avatar id={user.id} name={user.name} size={30} /></button>}>
       {(close) => <><Workspaces close={close} onNew={onNewWorkspace} /><MenuLine />
-        <MenuItem icon={<Icon of={Sparkles} />} onClick={() => { close(); onAsk(); }}>{s.askPanok}</MenuItem><MenuItem icon={<Icon of={Building2} />} onClick={go(close, "/organizations")}>{s.organizations}</MenuItem>
+        <MenuItem icon={<Icon of={Building2} />} onClick={go(close, "/organizations")}>{s.organizations}</MenuItem>
         <MenuItem icon={<Icon of={User} />} onClick={go(close, "/profile")}>{s.profile}</MenuItem><MenuItem icon={<Icon of={Settings} />} onClick={go(close, "/settings")}>{s.settings}</MenuItem>{user.isAdmin && <MenuItem icon={<Icon of={ShieldCheck} />} onClick={go(close, "/admin")}>{s.admin}</MenuItem>}<MenuLine /><MenuItem icon={<Icon of={LogOut} />} onClick={() => void signOut()}>{s.signOut}</MenuItem></>}
     </Popover>
-  );
+  </span>);
 }
 
 function Tabs() {
   const s = useS();
   const path = usePath();
   const [location] = useLocation();
-  const { data: news } = useNotifications();
+  const { id, ws } = useWs();
+  const { user } = useMe();
+  // Boards open where someone left off; the others are one tap away in the board's own name.
+  const lastBoard = ws.boards.find((board) => board.id === user.prefs[`board:${id}`]) ?? ws.boards[0];
+  // A question asked from a board is about that board, until told otherwise.
+  const here = ws.boards.find((board) => location === path(`/b/${board.id}`));
   const tabs: [string, IconNode, string, boolean][] = [
-    [path(), House, s.home, location === path()], [path("/boards"), LayoutGrid, s.boards, /\/(boards|b\/)/.test(location)],
-    [path("/cards"), Layers, s.cards, /\/(cards|calendar)$/.test(location)], [path("/inbox"), Bell, s.inbox, location.endsWith("/inbox")],
+    [path(), House, s.home, location === path()], [path(lastBoard ? `/b/${lastBoard.id}` : "/boards"), LayoutGrid, s.boards, /\/(boards|b\/)/.test(location)],
+    [path(here ? `/ask?board=${here.id}` : "/ask"), Sparkles, s.askPanok, /\/ask(\/|$)/.test(location)],
+    [path("/cards"), Layers, s.cards, /\/(cards|calendar)$/.test(location)], [path("/files"), FolderOpen, s.files, location.endsWith("/files")],
   ];
   return (
-    <nav aria-label={s.menu} className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-4 border-t border-line bg-base-100 pb-[env(safe-area-inset-bottom)] md:hidden">
-      {tabs.map(([href, icon, name, here]) => <Link key={href} href={href} aria-current={here ? "page" : undefined} className={`relative flex h-15 flex-col items-center justify-center gap-0.5 text-xs font-medium focus-visible:-outline-offset-2 ${here ? "text-primary" : "text-muted"}`}><Icon of={icon} size={22} />{name}{icon === Bell && !!news?.unread && <span className="tabular absolute top-1.5 left-[calc(50%+.35rem)] rounded-full bg-primary px-1.5 text-[.68rem] leading-4 font-semibold text-primary-content">{news.unread > 99 ? "99+" : news.unread}</span>}</Link>)}
+    <nav aria-label={s.menu} className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-line bg-base-100 pb-[env(safe-area-inset-bottom)] md:hidden">
+      {tabs.map(([href, icon, name, here]) => <Link key={href} href={href} aria-current={here ? "page" : undefined} className={`flex h-15 flex-col items-center justify-center gap-0.5 px-0.5 text-[.72rem] font-medium focus-visible:-outline-offset-2 ${here ? "text-primary" : "text-muted"}`}><Icon of={icon} size={22} /><span className="max-w-full truncate">{name}</span></Link>)}
     </nav>
   );
 }
@@ -219,7 +241,7 @@ function BoardsView({ onNew }: { onNew: () => void }) {
   const { ws } = useWs();
   return (
     <><Head title={s.boards} />
-      <ul className="grid gap-2.5 px-4 pb-10 sm:grid-cols-2 md:px-6 xl:grid-cols-3">
+      <ul className="grid gap-2.5 px-2.5 pb-10 sm:grid-cols-2 md:px-6 xl:grid-cols-3">
         {ws.boards.map((board) => <li key={board.id} data-hue={board.color}><Link href={path(`/b/${board.id}`)} className="tint flex min-h-24 flex-col justify-between rounded-box p-4"><span className="text-lg font-semibold">{board.name}</span><span className="truncate text-sm">{board.columns.map((column) => column.name).join(" · ")}</span></Link></li>)}
         <li><button type="button" onClick={onNew} className="flex min-h-24 w-full items-center gap-2 rounded-box border border-dashed border-base-content/25 p-4 font-medium text-muted hover:text-base-content"><Icon of={Plus} />{s.newBoard}</button></li>
       </ul></>

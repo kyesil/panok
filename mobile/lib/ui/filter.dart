@@ -29,7 +29,7 @@ Future<void> editFilter(BuildContext context, CardFilter start, ValueChanged<Car
   var now = start;
   return sheet<void>(context, title: t('filters'), tall: true, builder: (context) => StatefulBuilder(builder: (context, setState) {
     void set(CardFilter next) { setState(() => now = next); onChange(next); }
-    Widget group(String title, List<Widget> chips) => chips.isEmpty ? const SizedBox() : Padding(padding: const EdgeInsets.fromLTRB(16, 6, 16, 10), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(title, style: context.type.titleSmall), const SizedBox(height: 6), Wrap(spacing: 8, runSpacing: 2, children: chips)]));
+    Widget group(String title, List<Widget> chips) => chips.isEmpty ? const SizedBox() : Padding(padding: const EdgeInsets.fromLTRB(8, 3, 8, 5), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(title, style: context.type.titleSmall), const SizedBox(height: 3), Wrap(spacing: 4, runSpacing: 2, children: chips)]));
     Widget many(String id, String name, Set<String> chosen, CardFilter Function(Set<String>) apply) => Pick(name, on: chosen.contains(id), onTap: () => set(apply(chosen.contains(id) ? ({...chosen}..remove(id)) : {...chosen, id})));
     Widget one(String value, String name, String current, CardFilter Function(String) apply) => Pick(name, on: value == current, onTap: () => set(apply(value)));
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -40,8 +40,8 @@ Future<void> editFilter(BuildContext context, CardFilter start, ValueChanged<Car
       group(t('labels'), [for (final item in ws.labels) many(item.id, item.name, now.labels, (labels) => now.copy(labels: labels))]),
       group(t('organization'), [for (final item in ws.organizations) many(item.id, item.name, now.orgs, (orgs) => now.copy(orgs: orgs))]),
       if (sorts) group(t('sort'), [for (final (key, name) in [if (board) ('position', 'soPosition'), ('activity', 'soActivity'), ('due', 'soDue'), ('moved', 'soMoved'), ('created', 'soCreated'), ('title', 'soTitle')]) one(key, t(name), now.sort, (value) => now.copy(sort: value))]),
-      Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 16), child: Row(children: [
-        Expanded(child: OutlinedButton(onPressed: now.active == 0 ? null : () => set(CardFilter(q: now.q, status: now.status, sort: now.sort)), child: Text(t('clearAll')))), const SizedBox(width: 10),
+      Padding(padding: const EdgeInsets.fromLTRB(8, 2, 8, 8), child: Row(children: [
+        Expanded(child: OutlinedButton(onPressed: now.active == 0 ? null : () => set(CardFilter(q: now.q, status: now.status, sort: now.sort)), child: Text(t('clearAll')))), const SizedBox(width: 5),
         Expanded(child: FilledButton(onPressed: () => Navigator.pop(context), child: Text(t('done')))),
       ])),
     ]);

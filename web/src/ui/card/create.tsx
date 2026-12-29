@@ -1,10 +1,10 @@
 import { Building2, CalendarClock, ChevronDown, Tag, User, UserPlus } from "lucide";
 import { useState } from "react";
 import { useLocale, useMe, useS, useSend, useSetPrefs, useWs, useOpenCard } from "../data";
-import { Avatar, Avatars, Dialog, DialogHead, Grow, Icon, Popover } from "../parts/base";
+import { Avatars, Dialog, DialogHead, Grow, Icon, KeepOpen, Popover } from "../parts/base";
 import { LabelChips } from "../parts/card";
 import { dueText } from "../parts/dates";
-import { ColumnOptions, DateForm, LabelOptions, Options, OrganizationOptions, PeopleOptions, type DueValue } from "../parts/pickers";
+import { ColumnOptions, ContactOptions, DateForm, LabelOptions, OrganizationOptions, PeopleOptions, type DueValue } from "../parts/pickers";
 import { toast } from "../parts/toast";
 
 /** "+ Kart" from anywhere: a title is enough, the rest is one tap each. */
@@ -24,7 +24,8 @@ export function NewCard({ boardId, day, organizationId: startOrganization, onClo
   const [labelIds, setLabels] = useState<string[]>([]);
   const [organizationId, chooseOrganization] = useState<string | null>(startOrganization ?? null);
   const [contactId, setContact] = useState<string | null>(null);
-  const setOrganization = (id: string | null) => { chooseOrganization(id); setContact(null); };
+  // Someone without an institution stays when one is chosen.
+  const setOrganization = (id: string | null) => { chooseOrganization(id); const person = ws.contacts.find((item) => item.id === contactId); if (person?.organizationId && person.organizationId !== id) setContact(null); };
   const [due, setDue] = useState<DueValue>({ dueAt: day ? new Date(`${day}T09:00`).toISOString() : null, dueHasTime: false, remindMinutes: null });
   const [busy, setBusy] = useState(false);
   const chip = "btn btn-sm max-md:btn-md font-medium max-w-full";
@@ -44,6 +45,7 @@ export function NewCard({ boardId, day, organizationId: startOrganization, onClo
         onClose();
         toast({ text: `${title.trim()} · ${column(where.columnId)?.name}`, action: { label: s.addDetails, run: () => open(made.id) } });
       }}>
+        <KeepOpen dirty={!!title.trim()} />
         <Grow autoFocus required maxLength={300} aria-label={s.cardTitle} placeholder={s.cardTitle} value={title} className="textarea min-h-12 py-2.5 text-base" onChange={(event) => setTitle(event.target.value)}
           onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form!.requestSubmit(); } }} />
       </form>
@@ -54,9 +56,8 @@ export function NewCard({ boardId, day, organizationId: startOrganization, onClo
           <Popover label={s.dueDate} width={292} button={(props) => <button type="button" className={chip} {...props}><Icon of={CalendarClock} size={16} />{due.dueAt ? dueText(locale, s, due) : s.date}</button>}>{(shut) => <DateForm full start={false} value={due} onChange={setDue} onDone={shut} />}</Popover>
           <Popover label={s.organization} button={(props) => <button type="button" className={chip} {...props}><Icon of={Building2} size={16} /><span className="truncate">{ws.organizations.find((item) => item.id === organizationId)?.name ?? s.organization}</span></button>}>
             {(shut) => <OrganizationOptions chosen={organizationId} onChoose={(id) => { setOrganization(id); shut(); }} onCreate={async (name) => { const made = await send<{ id: string }>("POST", "/organizations", { name }); if (made) { setOrganization(made.id); shut(); } }} />}</Popover>
-          {organizationId && <Popover label={s.contact} button={(props) => <button type="button" className={chip} {...props}><Icon of={User} size={16} /><span className="truncate">{ws.contacts.find((item) => item.id === contactId)?.name ?? s.contact}</span></button>}>
-            {(shut) => <Options title={s.contact} chosen={contactId ? [contactId] : []} options={ws.contacts.filter((item) => item.organizationId === organizationId).map((item) => ({ id: item.id, text: item.name, icon: <Avatar {...item} /> }))} onToggle={(id) => { setContact(id === contactId ? null : id); shut(); }}
-              onCreate={async (name) => { const made = await send<{ id: string }>("POST", `/organizations/${organizationId}/contacts`, { name }); if (made) { setContact(made.id); shut(); } }} />}</Popover>}
+          <Popover label={s.contact} button={(props) => <button type="button" className={chip} {...props}><Icon of={User} size={16} /><span className="truncate">{ws.contacts.find((item) => item.id === contactId)?.name ?? s.contact}</span></button>}>
+            {(shut) => <ContactOptions organizationId={organizationId} chosen={contactId} onChoose={(person) => { setContact(person?.id ?? null); if (person?.organizationId) chooseOrganization(person.organizationId); shut(); }} />}</Popover>
           <Popover label={s.labels} button={(props) => <button type="button" className={chip} {...props}>{labelIds.length ? <LabelChips ids={labelIds} max={3} /> : <><Icon of={Tag} size={16} />{s.labels}</>}</button>}>{() => <LabelOptions canCreate chosen={labelIds} onChange={setLabels} />}</Popover>
         </div>
         <div className="mt-5 flex justify-end gap-2"><button type="button" className="btn btn-ghost" onClick={onClose}>{s.cancel}</button><button form="new-card" className="btn btn-primary" disabled={!title.trim() || busy || !where.columnId}>{s.addCard}</button></div>

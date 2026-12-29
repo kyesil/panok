@@ -49,7 +49,7 @@ export function CalendarView() {
           <IconButton of={ChevronLeft} label={s.prevMonth} onClick={() => go(-1)} /><IconButton of={ChevronRight} label={s.nextMonth} onClick={() => go(1)} />
           <button type="button" className="btn btn-ghost btn-sm max-md:btn-md" onClick={() => setChosen(today)}>{s.today}</button></div>
       </Head>
-      <div className="px-4 pb-10 md:px-6">
+      <div className="px-2.5 pb-10 md:px-6">
         <div className="overflow-hidden rounded-box bg-base-100 shadow-card">
           <div className="grid grid-cols-7 border-b border-line text-xs font-medium text-muted">{days.slice(0, 7).map((day) => <span key={+day} className="px-2 py-2 max-md:text-center">{day.toLocaleDateString(tag(locale), { weekday: "short" })}</span>)}</div>
           <div className="grid grid-cols-7">

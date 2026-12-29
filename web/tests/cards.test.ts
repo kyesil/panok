@@ -1,6 +1,11 @@
 import { sql } from "drizzle-orm";
+import { strToU8, zipSync } from "fflate";
 import { afterAll, describe, expect, it } from "vitest";
+import { TOOLS } from "../src/server/ai/tools";
 import { closeDb, db } from "../src/server/db";
+import { enter } from "../src/server/services/access";
+import { readFiles } from "../src/server/services/files";
+import { textOf } from "../src/server/text";
 import { board, call, join, person } from "./helpers";
 
 afterAll(closeDb);
@@ -98,6 +103,73 @@ describe("cards", () => {
     expect((await ayse.at("GET", `/cards/${card.id}`)).status).toBe(200);
     expect((await ayse.at("DELETE", `/cards/${card.id}`)).status).toBe(200);
     expect((await ayse.at("GET", `/cards/${card.id}`)).status).toBe(404);
+  });
+});
+
+/** Sends a file the way a browser does. */
+async function send(who: Awaited<ReturnType<typeof person>>, place: string, name: string, mime: string, bytes: Uint8Array) {
+  const { data } = await who.at("POST", place, { name, mime, size: bytes.length });
+  await call(who.token, "PUT", `/uploads/${data.id}`, bytes);
+  expect((await who.at("POST", `${place}/${data.id}/done`)).status).toBe(200);
+  return data.id as string;
+}
+const docx = (text: string) => zipSync({ "word/document.xml": strToU8(`<w:document><w:body><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:body></w:document>`) });
+
+describe("the files of a workspace", () => {
+  it("shows those on cards and those added to it, found by name and by what they say", async () => {
+    const [ayse, stranger] = [await person("Ayse"), await person("Stranger")];
+    const { columns } = await board(ayse);
+    const { data: card } = await ayse.at("POST", "/cards", { columnId: columns[0].id, title: "Kuyu ölçümü" });
+    const onCard = await send(ayse, `/cards/${card.id}/files`, "Şartname.docx", "application/octet-stream", docx("Teslim tarihi 14 Mart, IŞIKLI &amp; Oğulları"));
+    const loose = await send(ayse, "/files", "Fiyatlar.csv", "text/csv", new TextEncoder().encode("sayaç;1250"));
+    const { data } = await ayse.at("GET", "/files");
+    expect(data).toMatchObject({ total: 2, files: [{ id: loose, cardId: null }, { id: onCard, cardTitle: "Kuyu ölçümü" }] });
+    await readFiles(ayse.ws);
+    const found = async (q: string) => (await ayse.at("GET", `/files?q=${encodeURIComponent(q)}`)).data.files.map((file: { id: string }) => file.id);
+    expect(await found("sartname")).toEqual([onCard]);
+    expect(await found("ışıklı oğulları")).toEqual([onCard]);
+    expect(await found("1250")).toEqual([loose]);
+    expect(await found("100%")).toEqual([]);
+    expect((await ayse.at("GET", "/files?q=1250")).data.files[0].glimpse).toBe("sayaç;1250");
+
+    expect((await stranger.at("GET", `/files/${loose}`, undefined, ayse.ws)).status).toBe(404);
+    expect((await stranger.at("GET", `/files/${loose}`)).status).toBe(404);
+    expect((await ayse.at("GET", `/files/${loose}?download=1`)).data).toBe("sayaç;1250");
+    expect((await ayse.at("DELETE", `/files/${loose}`)).status).toBe(200);
+    // Taken away here, a card's file leaves the card as well, and the card says so.
+    await ayse.at("DELETE", `/files/${onCard}`);
+    const { data: after } = await ayse.at("GET", `/cards/${card.id}`);
+    expect([after.files, after.activity[0].type]).toEqual([[], "file.removed"]);
+    expect((await ayse.at("GET", "/files")).data.total).toBe(0);
+  });
+
+  it("lets the assistant find, read and look at files, inside the board it is limited to", async () => {
+    const ayse = await person("Ayse");
+    const { id: boardId, columns } = await board(ayse);
+    const { data: card } = await ayse.at("POST", "/cards", { columnId: columns[0].id, title: "Kuyu" });
+    const onCard = await send(ayse, `/cards/${card.id}/files`, "Not.txt", "text/plain", new TextEncoder().encode("x".repeat(30_000)));
+    const photo = await send(ayse, "/files", "foto.png", "image/png", new Uint8Array([137, 80, 78, 71]));
+    const ctx = await enter({ userId: ayse.id, name: "Ayse", via: "web" } as never, ayse.ws);
+    const run = (name: string, input: object, limitTo?: string) => { const tool = TOOLS.find((item) => item.name === name)!; return tool.run(ctx, tool.input.parse(input), { boardId: limitTo, timeZone: "Europe/Istanbul", locale: "tr" }) as Promise<any>; };
+    expect(await run("search_files", {})).toMatchObject({ total: 2, files: [{ id: photo, has_text: false }, { id: onCard, has_text: true, card: "#1 Kuyu" }] });
+    expect((await run("search_files", {}, boardId)).total).toBe(1);
+    const part = await run("read_file", { file_id: onCard });
+    expect([part.text.length, part.next_from, part.characters]).toEqual([24_000, 24_000, 30_000]);
+    expect((await run("read_file", { file_id: onCard, from: 24_000 })).text).toHaveLength(6000);
+    expect(await run("read_file", { file_id: photo })).toMatchObject({ mime: "image/png", base64: "iVBORw==" });
+    await expect(run("read_file", { file_id: photo }, boardId)).rejects.toThrow();
+  });
+
+  it("reads spreadsheets with their columns and days in place", async () => {
+    const book = zipSync({
+      "xl/workbook.xml": strToU8('<workbook><sheets><sheet name="Fiyat" sheetId="1"/></sheets></workbook>'),
+      "xl/styles.xml": strToU8('<styleSheet><cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs></styleSheet>'),
+      "xl/sharedStrings.xml": strToU8("<sst><si><t>Sayaç</t></si></sst>"),
+      "xl/worksheets/sheet1.xml": strToU8('<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" s="1"/><c r="C1" s="1"><v>46095</v></c><c r="D1"><v>12.5</v></c></row></sheetData></worksheet>'),
+    });
+    expect(await textOf("liste.xlsx", "", book)).toBe("# Fiyat\nSayaç\t\t2026-03-14\t12.5");
+    expect(await textOf("eski.txt", "text/plain", new Uint8Array([0xde, 0x65, 0x6b, 0x69, 0x6c]))).toBe("Şekil");
+    expect(await textOf("resim.png", "image/png", new Uint8Array([1]))).toBeNull();
   });
 });
 

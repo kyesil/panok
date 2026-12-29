@@ -71,6 +71,48 @@ String describeActivity(String type, Json d) {
   };
 }
 
+/// The same with the card named in the sentence: what stands before and after its name, so the name can be set apart. Mirrors describeOnCard in web/src/lib/describe.ts.
+(String, String) describeOnCard(String type, Json d) {
+  final people = (d['names'] as List?)?.join(', ') ?? '', tr = turkish, when = d['dueAt'] == null ? '' : _when(d['dueAt'], d['hasTime']), move = '${d['fromName']} → ${d['toName']}';
+  return switch (type) {
+    'card.created' => tr ? ('', 'kartını oluşturdu') : ('created', ''),
+    'card.moved' => tr ? ('', 'kartını taşıdı: $move') : ('moved', move),
+    'card.completed' => tr ? ('', 'işini bitirdi (${d['toName']})') : ('finished', '(${d['toName']})'),
+    'card.reopened' => tr ? ('', 'işini yeniden açtı (${d['toName']})') : ('reopened', '(${d['toName']})'),
+    'card.renamed' => tr ? ('', 'kartının adını değiştirdi') : ('renamed', ''),
+    'card.described' => tr ? ('', 'kartının açıklamasını güncelledi') : ('updated the description of', ''),
+    'card.due' => when.isEmpty ? (tr ? ('', 'kartının tarihini kaldırdı') : ('removed the date of', '')) : (tr ? ('', 'kartının tarihini $when yaptı') : ('set the date of', 'to $when')),
+    'card.organization' => d['name'] == null ? (tr ? ('', 'kartının kurumunu kaldırdı') : ('removed the institution of', '')) : (tr ? ('', 'kartının kurumunu ${d['name']} yaptı') : ('set the institution of', 'to ${d['name']}')),
+    'card.archived' => tr ? ('', 'kartını arşivledi') : ('archived', ''),
+    'card.restored' => tr ? ('', 'kartını arşivden çıkardı') : ('restored', ''),
+    'card.assigned' => tr ? ('', 'kartına atadı: $people') : ('assigned $people to', ''),
+    'card.unassigned' => tr ? ('', 'kartından atamayı kaldırdı: $people') : ('unassigned $people from', ''),
+    'subtask.added' => tr ? ('', 'kartına alt görev ekledi: ${d['title']}') : ('added a subtask to', '– ${d['title']}'),
+    'subtask.done' => tr ? ('', 'kartında alt görevi bitirdi: ${d['title']}') : ('finished a subtask of', '– ${d['title']}'),
+    'subtask.undone' => tr ? ('', 'kartında alt görevi yeniden açtı: ${d['title']}') : ('reopened a subtask of', '– ${d['title']}'),
+    'comment.added' => tr ? ('', 'kartına yazdı: “${d['excerpt'] ?? ''}”') : ('commented on', '– “${d['excerpt'] ?? ''}”'),
+    'comment.removed' => tr ? ('', 'kartındaki yorumunu sildi') : ('deleted a comment on', ''),
+    'file.added' => tr ? ('', 'kartına dosya ekledi: ${d['name']}') : ('attached ${d['name']} to', ''),
+    'file.removed' => tr ? ('', 'kartından dosyayı kaldırdı: ${d['name']}') : ('removed ${d['name']} from', ''),
+    _ => (describeActivity(type, d), ''),
+  };
+}
+
+/// The first words of a description as they read, without the marks that shape them. Mirrors web/src/lib/brief.ts.
+String brief(String markdown, [int max = 240]) {
+  String drop(String text, String marks, String Function(Match) with_) => text.replaceAllMapped(RegExp(marks, multiLine: true), with_);
+  var text = drop(markdown, r'@\[([^\]]+)\]\(([0-9a-f-]{36}|panok)\)', (m) => '@${m[1]}');
+  text = drop(text, r'!?\[([^\]]*)\]\([^)\s]*\)', (m) => m[1]!);
+  text = drop(text, r'^\s*(`{3,}|~{3,}).*$', (_) => '');
+  text = drop(text, r'^\s{0,3}(?:#{1,6}|>)\s+', (_) => '');
+  text = drop(text, r'^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?', (_) => '');
+  text = drop(text, r'^\s*(?:[-*_]\s*){3,}$', (_) => '');
+  text = drop(text, r'(\*\*|__|~~|`)(?=\S)(.*?\S)\1', (m) => m[2]!);
+  text = drop(text, r'(^|[\s(])[*_](?=\S)([^*_\n]*\S)[*_](?=$|[\s).,;:!?])', (m) => '${m[1]}${m[2]}');
+  text = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+  return text.length > max ? '${text.substring(0, max - 1).trimRight()}…' : text;
+}
+
 String describeNotice(String type, Json d) {
   final who = '${d['actor'] ?? 'Panok'}';
   final tr = turkish;

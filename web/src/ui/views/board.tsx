@@ -1,7 +1,7 @@
 import { monitorForElements, dropTargetForElements } from "@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter";
 import { autoScrollForElements } from "@atlaskit/pragmatic-drag-and-drop-auto-scroll/element";
 import { combine } from "@atlaskit/pragmatic-drag-and-drop/utils/combine";
-import { Archive, ArrowDown, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowRightLeft, ArrowUp, ArrowUpToLine, Ban, Check, CircleDot, Columns3, Ellipsis, List, Pencil, Plus, Settings2, Trash2 } from "lucide";
+import { Archive, ArrowDown, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowRightLeft, ArrowUp, ArrowUpToLine, Ban, Check, ChevronDown, CircleDot, Columns3, Ellipsis, LayoutGrid, List, Pencil, Plus, Settings2, Trash2 } from "lucide";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import type { Board, Card, Column } from "../api";
@@ -13,13 +13,13 @@ import { ColumnOptions } from "../parts/pickers";
 import { dropBefore, useSortable } from "../parts/sortable";
 import { toast } from "../parts/toast";
 import { Unsaved } from "../parts/unsaved";
-import { Head } from "./head";
+import { Head, useShell } from "./head";
 
 const SORTS = ["position", "activity", "moved", "due", "created", "title"];
 
 export function BoardView({ id }: { id: string }) {
   const s = useS();
-  const { board } = useWs();
+  const { id: workspace, board } = useWs();
   const { user } = useMe();
   const setPrefs = useSetPrefs();
   const { filter, active, clear } = useFilter();
@@ -27,22 +27,40 @@ export function BoardView({ id }: { id: string }) {
   const view = user.prefs[`view:${id}`] === "list" ? "list" : "board";
   const { data, error } = useCards({ ...filter, boardIds: [id], status: "all", /* On the board the order is the one people made by hand. */ sort: view === "list" ? filter.sort ?? "position" : "position", limit: 1000 }, !!here);
   const [settings, setSettings] = useState(false);
+  const known = !!here && !here.archivedAt;
+  // Where the boards tab opens next time, here and on the phone.
+  useEffect(() => { if (known && user.prefs[`board:${workspace}`] !== id) void setPrefs({ [`board:${workspace}`]: id }); }, [id, known]);
   if (!here) return <><Head title={s.board} /><Empty title={s.errors.not_found} /></>;
   const cards = data?.cards ?? [];
   return (
     <div data-hue={here.color} className="tint-ground flex min-h-0 flex-1 flex-col">
-      <Head title={here.name}
+      <Head title={<BoardSwitcher board={here} />}
         before={<span className="tint-dot size-3 shrink-0 rounded-[4px]" />}
         tools={<><IconButton of={Settings2} label={s.boardSettings} onClick={() => setSettings(true)} />
           <Segmented label={s.viewAs} value={view} onChange={(value) => void setPrefs({ [`view:${id}`]: value })} options={[{ value: "board", label: s.board, icon: Columns3 }, { value: "list", label: s.list, icon: List }]} /></>}>
         <FilterBar sorts={view === "list" ? SORTS : []} defaultSort="position" count={data?.cards.length} />
       </Head>
       {error ? <Empty title={errorText(s, error)} /> : view === "board" ? <Kanban board={here} cards={cards} loading={!data} />
-        : <div className="flex-1 space-y-5 overflow-y-auto px-4 pb-10 md:px-6">{!data ? <Rows /> : !cards.length ? <Empty title={active ? s.noMatch : s.emptyBoard} hint={active ? undefined : s.emptyBoardHint}>{active && <button type="button" className="btn" onClick={clear}>{s.clearAll}</button>}</Empty>
+        : <div className="flex-1 space-y-5 overflow-y-auto px-2.5 pb-10 md:px-6">{!data ? <Rows /> : !cards.length ? <Empty title={active ? s.noMatch : s.emptyBoard} hint={active ? undefined : s.emptyBoardHint}>{active && <button type="button" className="btn" onClick={clear}>{s.clearAll}</button>}</Empty>
           : filter.sort ? <CardRows>{cards.map((card) => <CardRow key={card.id} card={card} board={false} />)}</CardRows>
           : here.columns.map((column) => { const list = cards.filter((card) => card.columnId === column.id); return !!list.length && <section key={column.id}><h2 className="mb-2 flex items-center gap-2 px-1 font-semibold"><KindMark kind={column.kind} />{column.name}<span className="tabular text-sm font-normal text-muted">{list.length}</span></h2><CardRows>{list.map((card) => <CardRow key={card.id} card={card} chip={false} />)}</CardRows></section>; })}</div>}
       {settings && <BoardSettings board={here} onClose={() => setSettings(false)} />}
     </div>
+  );
+}
+
+/** The board's name opens the other boards. */
+function BoardSwitcher({ board }: { board: Board }) {
+  const s = useS();
+  const { ws } = useWs();
+  const path = usePath();
+  const { newBoard } = useShell();
+  const [, navigate] = useLocation();
+  return (
+    <Popover label={s.boards} width={260} button={(props) => <button type="button" className="-mx-1.5 flex min-h-9 max-w-[calc(100%+.75rem)] items-center gap-1 rounded-field px-1.5 hover:bg-base-content/[.06] max-md:min-h-11" {...props}><span className="min-w-0 truncate">{board.name}</span><Icon of={ChevronDown} size={18} className="shrink-0 text-muted" /></button>}>
+      {(close) => <>{ws.boards.map((item) => <MenuItem key={item.id} active={item.id === board.id} icon={<span data-hue={item.color} className="tint-dot size-3 shrink-0 rounded-[4px]" />} hint={item.id === board.id ? <Icon of={Check} size={16} /> : undefined} onClick={() => { close(); navigate(path(`/b/${item.id}`)); }}>{item.name}</MenuItem>)}
+        <MenuLine /><MenuItem icon={<Icon of={LayoutGrid} />} onClick={() => { close(); navigate(path("/boards")); }}>{s.allBoards}</MenuItem><MenuItem icon={<Icon of={Plus} />} onClick={() => { close(); newBoard(); }}>{s.newBoard}</MenuItem></>}
+    </Popover>
   );
 }
 
@@ -83,7 +101,7 @@ function Kanban({ board, cards, loading }: { board: Board; cards: Card[]; loadin
   ), [board.id, move, send]);
 
   return (
-    <div ref={scroller} className="flex min-h-0 flex-1 snap-x snap-proximity scroll-px-4 items-start gap-2 overflow-x-auto px-4 pb-4 max-md:snap-mandatory max-md:pb-2 md:snap-none md:px-6">
+    <div ref={scroller} className="flex min-h-0 flex-1 snap-x snap-proximity scroll-px-2.5 items-start gap-2 overflow-x-auto px-2.5 pb-4 max-md:snap-mandatory max-md:pb-2 md:snap-none md:px-6">
       {board.columns.map((column, index) => <ColumnView key={column.id} board={board} column={column} index={index} cards={byColumn.get(column.id) ?? []} loading={loading} />)}
       <AddColumn boardId={board.id} key={board.columns.length} label={s.addColumn} />
     </div>
@@ -158,7 +176,8 @@ function QuickAdd({ columnId, onClose, onAdded }: { columnId: string; onClose: (
   const send = useSend();
   const [title, setTitle] = useState("");
   const box = useRef<HTMLFormElement>(null);
-  useEffect(() => { box.current?.scrollIntoView({ block: "nearest" }); }, []);
+  // In a full column the form would grow out of sight below; it stays in view with every line.
+  useEffect(() => { box.current?.scrollIntoView({ block: "nearest" }); }, [title]);
   const [unsaved, setUnsaved] = useState<{ id: string; title: string }[]>([]);
   // A card keeps the id it was first sent with, so trying again never makes a second one.
   const save = async (card: { id: string; title: string }) => {
