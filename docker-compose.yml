@@ -1,18 +1,18 @@
-# Local development database. Data lives outside the repo, in ../data/pgdata.
+# Local development database, the same major version as the live one. Data lives outside the repo, in ../data/pg18.
+# Coming from version 17 (../data/pgdata): dump the old database first and load it into this one.
 name: panok
 services:
   db:
-    image: postgres:17-alpine
+    image: postgres:18-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: panok
       POSTGRES_PASSWORD: panok
       POSTGRES_DB: panok
-      PGDATA: /var/lib/postgresql/data/pg
     ports:
       - "127.0.0.1:5436:5432"
     volumes:
-      - ../data/pgdata:/var/lib/postgresql/data
+      - ../data/pg18:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U panok -d panok"]
       interval: 3s
