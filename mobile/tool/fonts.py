@@ -14,6 +14,8 @@ for weight in (400, 500, 600, 700):
         path = os.path.join(out, f"_{subset}.ttf"); font.save(path); parts.append(path)
     merged = Merger().merge(parts)
     merged["OS/2"].usWeightClass = weight
+    # The source says 320, which the phone draws as a bar across the letters being typed.
+    merged["post"].underlineThickness = 50
     merged.save(os.path.join(out, f"MonaSans-{weight}.ttf"))
     for path in parts: os.remove(path)
     cmap = merged.getBestCmap()

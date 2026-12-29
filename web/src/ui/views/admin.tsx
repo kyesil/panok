@@ -322,7 +322,22 @@ function Faults() {
 function Ai() {
   const settings = useAdmin<ServerAi>("/ai");
   const run = useRun();
-  return <Read query={settings}>{(data) => <><Providers {...data} run={run} /><Rules key={data.rules ?? ""} rules={data.rules} /></>}</Read>;
+  return <Read query={settings}>{(data) => <><Providers {...data} run={run} /><QuestionLimit key={data.dailyQuestions} dailyQuestions={data.dailyQuestions} /><Rules key={data.rules ?? ""} rules={data.rules} /></>}</Read>;
+}
+
+function QuestionLimit({ dailyQuestions }: Pick<ServerAi, "dailyQuestions">) {
+  const s = useS();
+  const a = useA();
+  const run = useRun();
+  const [most, setMost] = useState(String(dailyQuestions ?? ""));
+  return (
+    <Part title={a.aiLimit}>
+      <form className="space-y-4" onSubmit={async (event) => { event.preventDefault(); if (await run("PATCH", "/ai", { limit: { dailyQuestions: most ? Number(most) : null } })) toast({ text: s.saved }); }}>
+        <Field label={a.perDay}><input type="number" min={1} max={100_000} step={1} className="input w-40" placeholder={a.unlimited} value={most} onChange={(event) => setMost(event.target.value)} /></Field>
+        <button className="btn btn-primary" disabled={most === String(dailyQuestions ?? "")}>{s.save}</button>
+      </form>
+    </Part>
+  );
 }
 
 function Rules({ rules }: { rules: string | null }) {
@@ -334,7 +349,7 @@ function Rules({ rules }: { rules: string | null }) {
   const [asking, setAsking] = useState(false);
   const now = rules ?? standard;
   return (
-    <Part title={a.aiRules} hint={a.aiRulesHint}>
+    <Part title={a.aiRules}>
       <form onSubmit={async (event) => { event.preventDefault(); if (await run("PATCH", "/ai", { rules: text.trim() === standard ? null : text.trim() })) toast({ text: s.saved }); }}>
         <Grow aria-label={a.aiRules} maxLength={8000} className="textarea min-h-40 px-3 py-2.5 text-sm leading-relaxed" value={text} onChange={(event) => setText(event.target.value)} />
         <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2"><button className="btn btn-primary" disabled={text.trim() === now}>{s.save}</button>{rules !== null && <button type="button" className="btn btn-ghost" onClick={() => setAsking(true)}>{a.rulesReset}</button>}<span className="text-sm text-muted">{rules === null ? a.rulesDefault : a.rulesOwn}</span></div>

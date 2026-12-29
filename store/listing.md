@@ -85,9 +85,11 @@ Hesaplar davetle açılır. Ekibinizin yöneticisi sizi davet eder. Panok açık
 ### Release notes
 
 ```text
-• Yeni uygulama simgesi
-• Yorum, dosya ve kişileri yöneticiye bildirme
-• Bir kişinin yorumlarını ve bildirimlerini gizleme
+• Dosyalar bölümü: kartlardaki bütün dosyalar bir arada
+• Üst çubuktan çalışma alanları ve panolar arasında geçiş
+• Aramada son aranan ve açılanlar
+• Kuruma bağlı olmayan kişi ekleme
+• Yazı alanlarında ve bağlantılarda görünüm düzeltmeleri
 ```
 
 ## English
@@ -154,9 +156,11 @@ Accounts are by invitation from an admin on your team. Panok is open source (GPL
 ### Release notes
 
 ```text
-• New app icon
-• Report a comment, file or person to your administrator
-• Hide someone's comments and notifications
+• Files: everything attached to your cards in one place
+• Switch workspaces and boards from the top bar
+• Search shows what you looked for and opened last
+• Add contacts without an institution
+• Cleaner text fields and links
 ```
 
 ## Review notes (App Store, and "App access" on Play)

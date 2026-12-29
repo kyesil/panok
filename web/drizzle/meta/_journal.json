@@ -57,6 +57,20 @@
       "when": 1798544759673,
       "tag": "0007_talks",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798548055464,
+      "tag": "0008_question_limit",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798549432606,
+      "tag": "0009_one_question_limit",
+      "breakpoints": true
     }
   ]
 }

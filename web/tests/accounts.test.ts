@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { DEFAULT_AI_RULES } from "../src/lib/ai-rules";
 import { closeDb, db, t } from "../src/server/db";
-import { call, join, person } from "./helpers";
+import { alone, call, join, person } from "./helpers";
 
 afterAll(closeDb);
 
@@ -79,7 +79,7 @@ describe("invitations and roles", () => {
 });
 
 describe("AI settings", () => {
-  it("keeps the key sealed and answers clearly when nothing is set up", async () => {
+  it("keeps the key sealed and answers clearly when nothing is set up", alone(async () => {
     const [ayse, mehmet] = [await person("Ayse"), await person("Mehmet")];
     await join(ayse, mehmet);
     expect((await ayse.at("POST", "/ai/ask", { turns: [{ role: "user", content: "?" }] })).data.error.code).toBe("ai_not_configured");
@@ -88,7 +88,7 @@ describe("AI settings", () => {
     expect((await ayse.at("GET", "/ai")).data).toEqual({ provider: "openai", model: "m", keyHint: "1234" });
     const [row] = await db.select().from(t.aiSettings).where(eq(t.aiSettings.workspaceId, ayse.ws));
     expect(row.keySealed).not.toContain("secret");
-  });
+  }));
 });
 
 // Kept in this file on purpose: the setting is one for the whole server, and the test above needs it to be off.
@@ -109,14 +109,14 @@ describe("the assistant for the whole server", () => {
     return seen;
   };
 
-  it("takes keys and rules from an administrator, and serves every workspace without a key of its own", async () => {
+  it("takes keys and rules from an administrator, and serves every workspace without a key of its own", alone(async () => {
     const [boss, ayse] = [await person("Boss"), await person("Ayse")];
     await db.update(t.users).set({ isAdmin: true }).where(eq(t.users.id, boss.id));
     const seen = listen();
     const gpt = { name: "OpenAI", preset: "openai", model: "gpt-x", enabled: true }, claude = { name: "Claude", preset: "anthropic", model: "claude-opus-5-6", enabled: true };
     try {
       for (const [method, path, body] of [["GET", "/ai"], ["PATCH", "/ai", { rules: "x" }], ["POST", "/ai/profiles", { ...gpt, apiKey: "sk-x-12345678" }], ["DELETE", `/ai/profiles/${boss.id}`], ["POST", "/ai/models", { preset: "openai", apiKey: "sk-x-12345678" }], ["POST", "/ai/scan", {}]] as const) expect((await ayse.go(method, `/admin${path}`, body)).status).toBe(403);
-      expect((await boss.go("GET", "/admin/ai")).data).toEqual({ active: null, profiles: [], rules: null });
+      expect((await boss.go("GET", "/admin/ai")).data).toEqual({ active: null, profiles: [], rules: null, dailyQuestions: 60 });
       expect((await boss.go("PATCH", "/admin/ai", { active: boss.id })).status).toBe(400);
       expect((await boss.go("POST", "/admin/ai/profiles", gpt)).status).toBe(400);
 
@@ -178,7 +178,6 @@ describe("the assistant for the whole server", () => {
       expect(events.filter((item) => item.actorId === boss.id).map((item) => item.type)).toEqual(expect.arrayContaining(["ai.changed", "ai.rules"]));
     } finally {
       vi.unstubAllGlobals();
-      await db.delete(t.serverAi); await db.delete(t.aiProviders);
     }
-  });
+  }));
 });

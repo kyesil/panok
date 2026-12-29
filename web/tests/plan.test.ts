@@ -1,14 +1,14 @@
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, like } from "drizzle-orm";
 import { afterAll, afterEach, expect, it, vi } from "vitest";
 import { foundBefore, rememberSearch, searchedWords } from "../src/ui/parts/recent";
 import { tidyUrl, presetOf } from "../src/lib/ai-presets";
 import { describeOnCard } from "../src/lib/describe";
 import { closeDb, db, t } from "../src/server/db";
-import { board, person } from "./helpers";
+import { alone, board, person } from "./helpers";
 
 afterAll(closeDb);
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 /** OpenAI as far as a plan needs it: signing in, renewing, naming models, answering. */
 function openai() {
@@ -38,7 +38,7 @@ function openai() {
   return state;
 }
 
-it("answers with the asker's own ChatGPT plan, and with nobody else's", async () => {
+it("answers with the asker's own ChatGPT plan, and with nobody else's", alone(async () => {
   const [ayse, mehmet] = [await person("Ayse"), await person("Mehmet")];
   const server = openai();
   const ask = (who: typeof ayse) => who.at("POST", "/ai/ask", { turns: [{ role: "user", content: "Ne durumda?" }] });
@@ -70,6 +70,13 @@ it("answers with the asker's own ChatGPT plan, and with nobody else's", async ()
   expect(server.calls.filter((item) => item.url.endsWith("/oauth/token"))).toHaveLength(1);
   expect(server.calls.at(-1)!.auth).toBe("Bearer access-2");
 
+  // The administrator's daily number is for what the server pays. OpenAI limits a person's own plan.
+  const boss = await person("Boss");
+  await db.update(t.users).set({ isAdmin: true }).where(eq(t.users.id, boss.id));
+  await boss.go("PATCH", "/admin/ai", { limit: { dailyQuestions: 1 } });
+  for (let i = 0; i < 2; i++) expect((await ask(ayse)).data).toMatchObject({ answer: "Plandan yanıt." });
+  expect(await db.select().from(t.rateLimits).where(like(t.rateLimits.key, `ai-day:${ayse.id}:%`))).toEqual([]);
+
   server.limit = true;
   expect((await ask(ayse)).data.error.code).toBe("plan_limit");
   server.limit = false;
@@ -84,7 +91,24 @@ it("answers with the asker's own ChatGPT plan, and with nobody else's", async ()
   server.ended = true;
   expect((await ask(ayse)).data.error.code).toBe("plan_signin");
   expect((await ayse.go("GET", "/me/chatgpt")).data.signedIn).toBe(false);
-});
+}));
+
+it("opens a ChatGPT plan only to the accounts the server names", alone(async () => {
+  const [ayse, mehmet] = [await person("Ayse"), await person("Mehmet")];
+  vi.stubEnv("APP_URL", "https://panok.ornek.com");
+  const seen = async (who: typeof ayse) => [(await who.go("GET", "/me")).data.server.chatgpt, (await who.go("GET", "/me/chatgpt")).data.open, (await who.go("POST", "/me/chatgpt/start")).status];
+  expect(await seen(ayse)).toEqual([false, false, 403]);
+  vi.stubEnv("CHATGPT_PLAN", `baska@ornek.com, ${ayse.email.toUpperCase()}`);
+  expect(await seen(ayse)).toEqual([true, true, 200]);
+  expect(await seen(mehmet)).toEqual([false, false, 403]);
+  expect(new URL((await ayse.go("POST", "/me/chatgpt/start")).data.url).searchParams.get("redirect_uri")).toBe("http://127.0.0.1:1455/auth/callback");
+  // Taken off the list, an earlier sign-in is no longer used.
+  await db.update(t.chatgptPlans).set({ tokensSealed: "x", model: "gpt-plan" }).where(eq(t.chatgptPlans.userId, ayse.id));
+  expect((await ayse.at("GET", "")).data.ai).toMatchObject({ plan: { model: "gpt-plan" } });
+  vi.stubEnv("CHATGPT_PLAN", "baska@ornek.com");
+  expect((await ayse.at("GET", "")).data.ai).toBeNull();
+  expect((await ayse.at("POST", "/ai/ask", { turns: [{ role: "user", content: "?" }] })).data.error.code).toBe("ai_not_configured");
+}));
 
 it("tidies a typed address and leaves the usual one alone", () => {
   const ollama = presetOf("ollama")!, custom = presetOf("custom")!;

@@ -35,16 +35,23 @@ export function callback() {
   return { here, address: `http://127.0.0.1:${here ? port || 80 : 1455}/auth/callback` };
 }
 
-const assertOpen = () => { if (!env.chatgptPlan) throw new AppError("forbidden", "ChatGPT plans are not open on this server"); };
+/** Whether this account may use a ChatGPT plan here. */
+export async function planOpen(userId: string) {
+  const who = env.chatgptPlan;
+  if (who === "all" || !who.length) return who === "all";
+  const [user] = await db.select({ email: t.users.email }).from(t.users).where(eq(t.users.id, userId));
+  return !!user && who.includes(user.email.toLowerCase());
+}
+const assertOpen = async (userId: string) => { if (!await planOpen(userId)) throw new AppError("forbidden", "ChatGPT plans are not open to this account"); };
 
 export async function readPlan(userId: string) {
   const row = await planOf(userId);
-  return { open: env.chatgptPlan, returns: callback().here, signedIn: !!row?.tokensSealed, email: row?.tokensSealed ? row.email : null, model: row?.model ?? null };
+  return { open: await planOpen(userId), returns: callback().here, signedIn: !!row?.tokensSealed, email: row?.tokensSealed ? row.email : null, model: row?.model ?? null };
 }
 
 /** Where to send the browser. */
 export async function startPlan(userId: string) {
-  assertOpen();
+  await assertOpen(userId);
   await limit(`chatgpt:${userId}`, 20, 3600);
   const row = await planOf(userId), redirect = callback().address;
   const attempt: Attempt = { state: newToken(), nonce: newToken(), verifier: newToken(), redirect, clientId: row?.clientId ?? null, at: Date.now() };
@@ -97,7 +104,7 @@ const sealed = (userId: string, data: Record<string, any>, old?: Tokens) => ({
 
 /** `address` is where the browser ended up, with the code in it. */
 export async function finishPlan(userId: string, address: string) {
-  assertOpen();
+  await assertOpen(userId);
   await limit(`chatgpt:${userId}`, 20, 3600);
   const row = await planOf(userId);
   if (!row?.attemptSealed) throw again("No sign-in is under way");
@@ -139,7 +146,7 @@ const fresh = (userId: string) => db.transaction(async (tx: Tx) => {
   }
 });
 async function access(userId: string) {
-  assertOpen();
+  await assertOpen(userId);
   const got = await fresh(userId);
   if ("error" in got) throw got.error;
   return got;
@@ -156,7 +163,7 @@ export const setPlanModel = async (userId: string, model: string) => { await db.
 
 /** Null while the person has no plan signed in. */
 export async function planLink(userId: string): Promise<Link | null> {
-  if (!env.chatgptPlan || !(await planOf(userId))?.tokensSealed) return null;
+  if (!(await planOf(userId))?.tokensSealed || !await planOpen(userId)) return null;
   const { access: apiKey, row } = await access(userId);
   if (!row.model) throw new AppError("ai_failed", "No model is chosen for the ChatGPT plan");
   return { kind: "responses", baseUrl: API, apiKey, model: row.model, contextTokens: null, plan: true };
@@ -170,18 +177,19 @@ export function planError(code: string | null | undefined, status?: number) {
   return code?.startsWith("subscription_sharing_") ? new AppError("ai_failed", code) : null;
 }
 
+/** Tells OpenAI that a sign-in is over. Says whether it was confirmed. */
+export async function revoke(refresh: string, clientId: string) {
+  try {
+    const { revocation_endpoint: end } = await (await fetch(`${ISSUER}/.well-known/openid-configuration`, { signal: AbortSignal.timeout(10_000) })).json() as { revocation_endpoint: string };
+    if (new URL(end).origin !== ISSUER) throw new Error("Unexpected address");
+    return (await fetch(end, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ token: refresh, token_type_hint: "refresh_token", client_id: clientId }).toString(), signal: AbortSignal.timeout(10_000) })).ok;
+  } catch { return false; }
+}
+
 /** Signs out here in any case. Says whether OpenAI confirmed it. */
 export async function endPlan(userId: string) {
   const row = await planOf(userId);
-  let confirmed = true;
-  if (row?.tokensSealed && row.clientId) {
-    const { refresh } = JSON.parse(decrypt(row.tokensSealed, tokenPurpose(userId))) as Tokens;
-    try {
-      const { revocation_endpoint: end } = await (await fetch(`${ISSUER}/.well-known/openid-configuration`, { signal: AbortSignal.timeout(10_000) })).json() as { revocation_endpoint: string };
-      if (new URL(end).origin !== ISSUER) throw new Error("Unexpected address");
-      confirmed = (await fetch(end, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ token: refresh, token_type_hint: "refresh_token", client_id: row.clientId }).toString(), signal: AbortSignal.timeout(10_000) })).ok;
-    } catch { confirmed = false; }
-  }
+  const confirmed = !row?.tokensSealed || !row.clientId || await revoke((JSON.parse(decrypt(row.tokensSealed, tokenPurpose(userId))) as Tokens).refresh, row.clientId);
   await db.update(t.chatgptPlans).set({ tokensSealed: null, expiresAt: null, attemptSealed: null, updatedAt: new Date() }).where(eq(t.chatgptPlans.userId, userId));
   return { confirmed };
 }

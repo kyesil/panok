@@ -38,8 +38,11 @@ export const env = {
     get accessKeyId() { return required("S3_ACCESS_KEY_ID"); },
     get secretAccessKey() { return required("S3_SECRET_ACCESS_KEY"); },
   },
-  /** Whether people may ask with their own ChatGPT plan. OpenAI offers this to open-source apps people run themselves, so away from one's own machine it has to be turned on. */
-  get chatgptPlan() { return read("CHATGPT_PLAN", /^https?:\/\/(localhost|127\.0\.0\.1)(:|$)/.test(this.appUrl) ? "true" : "false") === "true"; },
+  /** Who may ask with their own ChatGPT plan: "all", or the addresses of the accounts that may. OpenAI offers this to open-source apps people run themselves, so away from one's own machine it has to be turned on. */
+  get chatgptPlan(): "all" | string[] {
+    const value = read("CHATGPT_PLAN", /^https?:\/\/(localhost|127\.0\.0\.1)(:|$)/.test(this.appUrl) ? "true" : "false").toLowerCase();
+    return value === "true" ? "all" : value.split(/[\s,;]+/).filter((item) => item.includes("@"));
+  },
   get cronSecret() { return read("CRON_SECRET"); },
   get fcmServiceAccount() { return read("FCM_SERVICE_ACCOUNT"); },
 };

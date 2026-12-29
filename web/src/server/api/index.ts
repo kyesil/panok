@@ -7,6 +7,7 @@ import { answerInComment, ask, testConnection } from "../ai/assistant";
 import * as chatgpt from "../ai/chatgpt";
 import { handleMcp } from "../ai/mcp";
 import * as providers from "../ai/providers";
+import * as subscription from "../ai/subscription";
 import { background } from "../background";
 import { hashToken, newToken, safeEqual } from "../crypto";
 import { db, t } from "../db";
@@ -171,8 +172,8 @@ me.get("/", async (c) => {
   const list = await workspaces.listWorkspaces(uid(c));
   const { passwordHash: _, createdAt: __, disabledAt: ___, ...profile } = found(user);
   const lastWorkspaceId = list.some((item) => item.id === user.lastWorkspaceId) ? user.lastWorkspaceId : list[0]?.id ?? null;
-  const [blocked, openReports] = await Promise.all([safety.blockedBy(uid(c)), user.isAdmin ? admin.openReports() : 0]);
-  return c.json({ user: { ...profile, lastWorkspaceId }, workspaces: list, blocked, openReports, server: { url: env.appUrl, maxUploadBytes: env.maxUploadBytes, mail: !!env.resendKey, push: !!env.fcmServiceAccount, chatgpt: env.chatgptPlan } });
+  const [blocked, openReports, plan] = await Promise.all([safety.blockedBy(uid(c)), user.isAdmin ? admin.openReports() : 0, chatgpt.planOpen(uid(c))]);
+  return c.json({ user: { ...profile, lastWorkspaceId }, workspaces: list, blocked, openReports, server: { url: env.appUrl, maxUploadBytes: env.maxUploadBytes, mail: !!env.resendKey, push: !!env.fcmServiceAccount, chatgpt: plan } });
 });
 me.patch("/", async (c) => {
   const input = await body(c, z.object({
@@ -345,14 +346,18 @@ const target = z.object({ id: uuid.optional(), preset: z.string().max(40), baseU
 const profile = target.omit({ id: true }).extend({ name, model, enabled: z.boolean().default(true) });
 run.get("/ai", async (c) => c.json(await providers.readServerAi()));
 run.patch("/ai", async (c) => {
-  const input = await body(c, z.object({ active: uuid.nullable().optional(), rules: z.string().max(8000).nullable().optional() }));
+  const input = await body(c, z.object({ active: uuid.nullable().optional(), rules: z.string().max(8000).nullable().optional(), limit: z.object({ dailyQuestions: z.number().int().min(1).max(100_000).nullable() }).optional() }));
   if (input.active !== undefined) await providers.activateProfile(who(c), input.active);
   if (input.rules !== undefined) await providers.saveAiRules(who(c), input.rules);
+  if (input.limit) await providers.saveAiLimit(who(c), input.limit);
   return c.json({ ok: true });
 });
 run.post("/ai/profiles", async (c) => c.json(await providers.saveProfile(who(c), null, await body(c, profile)), 201));
 run.patch("/ai/profiles/:id", async (c) => c.json(await providers.saveProfile(who(c), param(c, "id"), await body(c, profile))));
 run.delete("/ai/profiles/:id", (c) => ok(c, providers.removeProfile(who(c), param(c, "id"))));
+run.post("/ai/signin", async (c) => c.json(await subscription.startLogin(who(c))));
+run.post("/ai/signin/poll", async (c) => c.json(await subscription.finishLogin(who(c), await body(c, z.object({ login: z.string().max(2000), id: uuid.optional(), name, model })))));
+run.delete("/ai/profiles/:id/signin", async (c) => c.json(await subscription.endLogin(who(c), param(c, "id"))));
 run.post("/ai/models", async (c) => c.json(await providers.listServerModels(who(c), await body(c, target))));
 run.post("/ai/test", async (c) => c.json(await testConnection(who(c), await body(c, target.extend({ model })))));
 run.post("/ai/scan", async (c) => c.json(await providers.scanLocal(who(c))));

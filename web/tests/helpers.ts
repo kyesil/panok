@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
+import pg from "pg";
 import api from "../src/server/api";
-import { db } from "../src/server/db";
+import { db, t } from "../src/server/db";
 import { createSession, createUser } from "../src/server/services/auth";
 
 export type Person = Awaited<ReturnType<typeof person>>;
@@ -16,6 +17,16 @@ export async function call(token: string | null, method: string, path: string, b
   try { data = JSON.parse(text); } catch { /* not JSON */ }
   return { status: response.status, data, headers: response.headers };
 }
+
+/** For whatever depends on the server's one row of AI settings: files run side by side, on the same database. Leaves none behind. */
+export const alone = (work: () => Promise<void>) => async () => {
+  const lock = new pg.Client(process.env.PGURL);
+  await lock.connect();
+  await lock.query("select pg_advisory_lock(7265)");
+  try { await work(); } finally {
+    try { await db.delete(t.serverAi); await db.delete(t.aiProviders); } finally { await lock.end(); }
+  }
+};
 
 export async function person(name: string) {
   const email = `${name.toLowerCase()}-${randomUUID().slice(0, 8)}@panok.test`;

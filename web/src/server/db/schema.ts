@@ -4,6 +4,9 @@ import {
   pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid,
 } from "drizzle-orm/pg-core";
 
+/** Until the administrator chooses another number. */
+export const DAILY_QUESTIONS = 60;
+
 const at = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const id = () => uuid("id").primaryKey().defaultRandom();
 const createdAt = () => at("created_at").notNull().defaultNow();
@@ -362,6 +365,8 @@ export const serverAi = pgTable("server_ai", {
   hostId: uuid("host_id").notNull().defaultRandom(),
   /** Null: the rules Panok comes with. */
   rules: text("rules"),
+  /** Questions a person may ask in a day. Null: as many as they like. */
+  dailyQuestions: integer("daily_questions").default(DAILY_QUESTIONS),
   updatedAt: at("updated_at").notNull().defaultNow(),
 });
 
