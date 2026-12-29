@@ -10,12 +10,13 @@ PANOK_STORE_PICTURES=../store/shots flutter test test/store_test.dart
 | | |
 |---|---|
 | App ID | `dev.yesil.panok` |
+| App Store Connect | Apple ID 6853433162 |
 | Name | Panok |
 | Default language | Turkish; also English (US) |
 | Category | Business (App Store secondary: Productivity) |
 | Price | Free, no ads, no purchases |
 | Website | https://panok.ewaverim.com |
-| Privacy | https://panok.ewaverim.com/privacy |
+| Privacy | https://panok.ewaverim.com/privacy (`?lang=tr`, `?lang=en`) |
 | Account deletion | https://panok.ewaverim.com/privacy#delete |
 | Support | https://panok.ewaverim.com/privacy#contact |
 | Contact | info@ewaverim.com |
@@ -201,3 +202,5 @@ Collected only when someone signs in. Nothing is shared with third parties for t
 | Data linked to the person, for app functionality | Name, email address, phone number, physical address, photos, other user content, user ID, device ID |
 | Copyright | 2026 Solid Electron Kontrol Teknolojileri San. Tic. A.Ş. |
 | Devices | iPhone. The screens are not laid out for iPad yet |
+| Pictures | 1206 × 2622 (medium display), used for every iPhone size |
+| Release | Manual, after approval |

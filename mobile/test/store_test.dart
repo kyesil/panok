@@ -22,7 +22,7 @@ import 'package:panok/ui/shell.dart';
 /// Draws the store pictures: the app's own screens with an invented team. Skipped unless asked for:
 ///   PANOK_STORE_PICTURES=../store/shots flutter test test/store_test.dart
 final _folder = Platform.environment['PANOK_STORE_PICTURES'];
-const _sizes = {'play': Size(1080, 1920), 'appstore': Size(1320, 2868)};
+const _sizes = {'play': Size(1080, 1920), 'appstore': Size(1206, 2622)};
 
 class _SampleApi extends Api {
   _SampleApi(this.book) : super(Uri.parse('https://panok.ewaverim.com'));
