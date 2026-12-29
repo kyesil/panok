@@ -1,5 +1,6 @@
 {
   "name": "panok-web",
+  "license": "GPL-3.0-only",
   "type": "module",
   "version": "0.1.0",
   "private": true,

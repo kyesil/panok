@@ -122,3 +122,7 @@ keyPassword=…
 ## Logo and icon
 
 `python brand/make_icons.py` produces every icon size from `brand/source/icon-astra.png`. `python brand/make_logo.py` produces the logos in `brand/logo/`.
+
+## License
+
+[GNU General Public License v3.0](LICENSE). The Mona Sans font is under the [SIL Open Font License](mobile/assets/fonts/OFL.txt).
