@@ -18,13 +18,13 @@ export const DEFAULT_COLUMNS: Record<Locale, [string, ColumnKind][]> = {
   en: [["Plan", "normal"], ["Waiting", "normal"], ["In progress", "normal"], ["Done", "done"], ["Cancelled", "cancelled"]],
 };
 
-export async function insertBoard(tx: Tx | Orm, input: { workspaceId: string; name: string; color: string; position: string; createdBy: string; locale: Locale }) {
-  const { locale, ...values } = input;
+export async function insertBoard(tx: Tx | Orm, input: { id?: string; columnIds?: string[]; workspaceId: string; name: string; color: string; position: string; createdBy: string; locale: Locale }) {
+  const { locale, columnIds, ...values } = input;
   const [board] = await tx.insert(t.boards).values(values).returning();
   const defaults = DEFAULT_COLUMNS[locale];
   const positions = initialPositions(defaults.length);
   await tx.insert(t.columns).values(defaults.map(([name, kind], index) => ({
-    workspaceId: input.workspaceId, boardId: board.id, name, kind, position: positions[index],
+    id: columnIds?.[index], workspaceId: input.workspaceId, boardId: board.id, name, kind, position: positions[index],
   })));
   return board;
 }

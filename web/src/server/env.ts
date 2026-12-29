@@ -15,6 +15,9 @@ export const env = {
   get pgUrl() { return required("PGURL"); },
   get appSecret() { return required("APP_SECRET"); },
   get appUrl() { return read("APP_URL", "http://localhost:4321").replace(/\/+$/, ""); },
+  /** Who runs this server and where to write to them, for the privacy page. */
+  get operatorName() { return read("OPERATOR_NAME"); },
+  get operatorEmail() { return read("OPERATOR_EMAIL"); },
   get allowSignup() { return read("ALLOW_SIGNUP") === "true"; },
   get adminEmail() { return read("ADMIN_EMAIL").toLowerCase(); },
   get adminPassword() { return read("ADMIN_PASSWORD"); },

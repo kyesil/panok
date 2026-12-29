@@ -1,4 +1,4 @@
-import { and, eq, gt, lt, ne, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, lt, ne, sql } from "drizzle-orm";
 import { localeFor, type Locale } from "../../lib/describe";
 import { hashPassword, hashToken, newToken, verifyPassword } from "../crypto";
 import { db, t, type Orm, type Tx } from "../db";
@@ -6,6 +6,7 @@ import { env } from "../env";
 import { AppError } from "../errors";
 import { sendMail } from "../mail";
 import type { Actor } from "./access";
+import { discard, keysUnder } from "./files";
 import { createWorkspace, defaultWorkspaceName } from "./workspaces";
 
 const DAY = 86_400_000;
@@ -127,4 +128,32 @@ export async function changePassword(userId: string, sessionId: string, current:
   if (!user || !(await verifyPassword(current, user.passwordHash))) throw new AppError("bad_credentials");
   await db.update(t.users).set({ passwordHash: await hashPassword(next) }).where(eq(t.users.id, userId));
   await db.delete(t.sessions).where(and(eq(t.sessions.userId, userId), ne(t.sessions.id, sessionId)));
+}
+
+/**
+ * For good. Workspaces nobody else is in go with their files; what was written in shared ones stays there without a name.
+ * A shared workspace is never left without an owner: that has to be handed over first.
+ */
+export async function deleteAccount(userId: string, password: string) {
+  await limit(`password:${userId}`, 10, 900);
+  const [user] = await db.select().from(t.users).where(eq(t.users.id, userId));
+  if (!user || !(await verifyPassword(password, user.passwordHash))) throw new AppError("bad_credentials");
+  await db.transaction(async (tx) => {
+    // Locked, so nobody joins or leaves in between.
+    const { rows } = await tx.execute<{ id: string; others: number; owners: number }>(sql`
+      select w.id, (select count(*)::int from workspace_members m where m.workspace_id = w.id and m.user_id <> ${userId}) others,
+        (select count(*)::int from workspace_members m where m.workspace_id = w.id and m.user_id <> ${userId} and m.role = 'owner') owners
+      from workspaces w where exists (select 1 from workspace_members m where m.workspace_id = w.id and m.user_id = ${userId}) for update of w`);
+    if (rows.some((row) => row.others && !row.owners)) throw new AppError("last_owner");
+    const alone = rows.filter((row) => !row.others).map((row) => row.id), shared = rows.filter((row) => row.others).map((row) => row.id);
+    if (alone.length) {
+      await discard(tx, await keysUnder(tx, inArray(t.attachments.workspaceId, alone)));
+      await tx.delete(t.workspaces).where(inArray(t.workspaces.id, alone));
+    }
+    await tx.delete(t.users).where(eq(t.users.id, userId));
+    for (const workspaceId of shared) {
+      const [{ seq }] = await tx.update(t.workspaces).set({ changeSeq: sql`${t.workspaces.changeSeq} + 1` }).where(eq(t.workspaces.id, workspaceId)).returning({ seq: t.workspaces.changeSeq });
+      await tx.insert(t.changes).values({ workspaceId, seq, scope: "workspace" });
+    }
+  });
 }

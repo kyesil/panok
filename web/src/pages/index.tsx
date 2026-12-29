@@ -5,6 +5,7 @@ import type { ComponentProps } from "react";
 import { renderToString } from "react-dom/server";
 import { LANDING } from "../lib/landing";
 import { LANG_COOKIE, pageLocale } from "../lib/locale";
+import { PRIVACY } from "../lib/privacy";
 import { db, t } from "../server/db";
 import { env } from "../server/env";
 import { authenticate } from "../server/services/auth";
@@ -13,6 +14,7 @@ import Auth from "../ui/Auth";
 import { STRINGS } from "../ui/strings";
 import { page } from "./document";
 import { Landing } from "./landing";
+import { Privacy } from "./privacy";
 
 const COOKIE = "panok_session";
 const pages = new Hono();
@@ -31,14 +33,25 @@ function auth(title: string, props: ComponentProps<typeof Auth>) {
 // Pages name hashed files and may show who is signed in, so they are asked for again every time.
 pages.use(async (c, next) => { await next(); c.header("cache-control", "private, no-cache"); });
 
-pages.get("/", (c) => {
+/** The language of a public page. One picked with the link is remembered. */
+function publicLocale(c: Context) {
   const lang = pageLocale(c.req.raw);
   if (c.req.query("lang") === lang) setCookie(c, LANG_COOKIE, lang, { sameSite: "Lax", secure: env.appUrl.startsWith("https:"), path: "/", maxAge: 365 * 86400 });
   c.header("vary", "accept-language, cookie");
+  return lang;
+}
+
+pages.get("/", (c) => {
+  const lang = publicLocale(c);
   return c.html(page({
     title: LANDING[lang].title, lang, index: { path: "/", description: LANDING[lang].description }, className: "landing",
     styles: ["src/styles/landing.css"], script: "src/client/landing.ts", children: <Landing lang={lang} known={!!getCookie(c, COOKIE)} />,
   }));
+});
+
+pages.get("/privacy", (c) => {
+  const lang = publicLocale(c);
+  return c.html(page({ title: `${PRIVACY[lang].title} · Panok`, lang, index: { path: "/privacy", description: PRIVACY[lang].description }, children: <Privacy lang={lang} /> }));
 });
 
 pages.get("/login", (c) => {

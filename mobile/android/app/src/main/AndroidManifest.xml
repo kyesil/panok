@@ -2,11 +2,13 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <!-- The sign-in tokens are encrypted with a key that never leaves the phone, so a backup of them would be useless. -->
+    <!-- Only work done without an account is backed up: it exists nowhere else. Sign-in tokens are encrypted with a key that never leaves the phone. -->
     <application
         android:label="Panok"
         android:name="${applicationName}"
-        android:allowBackup="false"
+        android:allowBackup="true"
+        android:fullBackupContent="@xml/backup"
+        android:dataExtractionRules="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher">
         <activity
             android:name=".MainActivity"

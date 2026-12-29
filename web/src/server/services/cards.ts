@@ -3,7 +3,7 @@ import { db, t, type Tx } from "../db";
 import { AppError, found } from "../errors";
 import type { Ctx } from "./access";
 import { discard, keysUnder } from "./files";
-import { cancelReminders, mutate, type Mutation } from "./mutation";
+import { already, cancelReminders, mutate, type Mutation } from "./mutation";
 import { positionBefore } from "./position";
 
 export type CardSummary = {
@@ -341,10 +341,11 @@ export const deleteCard = (ctx: Ctx, id: string) => mutate(ctx, async (m) => {
   m.touch("card", card.boardId, id);
 });
 
-export const addSubtask = (ctx: Ctx, cardId: string, title: string) => mutate(ctx, async (m) => {
+export const addSubtask = (ctx: Ctx, cardId: string, { id, title }: { id?: string; title: string }) => mutate(ctx, async (m) => {
   const card = await own(m, cardId);
+  if (await already(m.tx, t.subtasks, ctx.workspaceId, id)) return { id: id! };
   const rows = await m.tx.select({ id: t.subtasks.id, position: t.subtasks.position }).from(t.subtasks).where(eq(t.subtasks.cardId, cardId)).orderBy(asc(t.subtasks.position));
-  const [subtask] = await m.tx.insert(t.subtasks).values({ workspaceId: ctx.workspaceId, cardId, title, position: positionBefore(rows, null) }).returning({ id: t.subtasks.id });
+  const [subtask] = await m.tx.insert(t.subtasks).values({ id, workspaceId: ctx.workspaceId, cardId, title, position: positionBefore(rows, null) }).returning({ id: t.subtasks.id });
   await m.activity(card, "subtask.added", { title });
   return subtask;
 });
@@ -386,12 +387,13 @@ async function mentioned(m: Mutation, body: string) {
     .where(and(eq(t.members.workspaceId, m.ctx.workspaceId), inArray(t.members.userId, named)))).map((person) => person.id) : [];
 }
 
-export async function addComment(ctx: Ctx, cardId: string, body: string, options: { ai?: boolean } = {}) {
+export async function addComment(ctx: Ctx, cardId: string, body: string, options: { ai?: boolean; id?: string } = {}) {
   return mutate(options.ai ? { ...ctx, key: undefined, via: "ai", userId: null } : ctx, async (m) => {
     const card = await own(m, cardId);
+    if (await already(m.tx, t.comments, ctx.workspaceId, options.id)) return { id: options.id!, asksAssistant: false };
     const mentions = options.ai ? [] : await mentioned(m, body);
     const [comment] = await m.tx.insert(t.comments).values({
-      workspaceId: ctx.workspaceId, cardId, body, mentions, authorId: options.ai ? null : ctx.userId, isAi: !!options.ai,
+      id: options.id, workspaceId: ctx.workspaceId, cardId, body, mentions, authorId: options.ai ? null : ctx.userId, isAi: !!options.ai,
     }).returning({ id: t.comments.id });
     const data = { commentId: comment.id, excerpt: excerpt(body) };
     await m.activity(card, "comment.added", data);

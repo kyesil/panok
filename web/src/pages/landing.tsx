@@ -2,6 +2,8 @@ import { AlignLeft, ArrowRightLeft, Check, ListChecks, MapPin, Phone } from "luc
 import type { CSSProperties } from "react";
 import type { Locale } from "../lib/describe";
 import { LANDING } from "../lib/landing";
+import { PRIVACY } from "../lib/privacy";
+import { env } from "../server/env";
 import { Icon, Logo } from "../ui/parts/base";
 
 export function Landing({ lang, known }: { lang: Locale; known: boolean }) {
@@ -81,7 +83,7 @@ export function Landing({ lang, known }: { lang: Locale; known: boolean }) {
           <div><h2>{w.end.title}</h2><p>{w.end.text}</p><a href={enter.href} className="enter">{enter.text}</a></div>
         </section>
       </main>
-      <footer>panok.ewaverim.com</footer>
+      <footer><span>{new URL(env.appUrl).host}</span><a href="/privacy">{PRIVACY[lang].title}</a></footer>
     </>
   );
 }

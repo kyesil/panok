@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
 import 'package:http/http.dart' as http;
 
 /// A card's id is chosen here and kept while trying to save it, so trying again never makes a second one.
@@ -48,6 +50,14 @@ class Api {
   final http.Client _client = http.Client();
   String locale = 'tr';
 
+  /// Changes made without a connection that the server does not have yet.
+  final waiting = ValueNotifier(0);
+  /// Called when one of them turned out to be impossible, because of what others did meanwhile.
+  void Function(ApiError why)? onLost;
+  /// Whether an answer is the server's own word, and so worth keeping as a saved copy.
+  bool fromServer(Object? answer) => true;
+  ImageProvider picture(String path) => NetworkImage('${url(path)}', headers: headers);
+
   Uri url(String path) => server.resolve('/api$path');
   Map<String, String> get headers => {'accept-language': locale, if (token != null) 'authorization': 'Bearer $token'};
 
@@ -71,7 +81,7 @@ class Api {
     }
     if (response.statusCode >= 400) {
       final error = data is Map ? data['error'] : null;
-      throw ApiError(error is Map ? '${error['code']}' : 'server_error', response.statusCode, error is Map ? (error['details'] as Map?)?.cast<String, dynamic>() : null);
+      throw ApiError(error is Map ? '${error['code']}' : 'server_error', response.statusCode, error is Map && error['details'] is Map ? (error['details'] as Map).cast<String, dynamic>() : null);
     }
     // A captive portal or a wrong host answers with a web page, not with our JSON.
     if (data == null) throw const ApiError('server_error', 0);

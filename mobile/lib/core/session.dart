@@ -4,11 +4,13 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:path_provider/path_provider.dart';
 
 import 'api.dart';
+import 'disk.dart';
 import 'i18n.dart';
 import 'models.dart';
+import 'outbox.dart';
+import 'phone.dart';
 
 /// Someone's sign-in on one server. The same person on two servers is two accounts, with nothing shared between them.
 class Account {
@@ -20,6 +22,8 @@ class Account {
   /// Null once the server has ended the session; the account stays so signing in again is one field.
   String? token;
   String get key => '${server.origin}|$userId';
+  /// Not signed in: everything stays on this phone.
+  bool get onPhone => server == PhoneApi.address;
   Json toJson() => {'server': '$server', 'userId': userId, 'name': name, 'email': email, 'token': token};
 }
 
@@ -54,7 +58,7 @@ class Resource extends ChangeNotifier {
         data = answer;
         error = null;
         fresh = true;
-        if (_persist) unawaited(_session._save(path, answer));
+        if (_persist && _session.api.fromServer(answer)) unawaited(_session._save(path, answer));
       } on ApiError catch (failure) {
         error = failure;
         stale = true;
@@ -73,7 +77,7 @@ class Resource extends ChangeNotifier {
 }
 
 class Session extends ChangeNotifier {
-  Session(this.account, {required this.onSignedOut}) : api = Api(account.server, account.token);
+  Session(this.account, {required this.onSignedOut, Api? api}) : api = api ?? SyncedApi(account.server, account.token, userId: account.userId, folder: () => savedFolder(account.key));
   final Account account;
   final Api api;
   final VoidCallback onSignedOut;
@@ -186,7 +190,7 @@ class Session extends ChangeNotifier {
       _seq = news['seq'];
       // The server answers again: whatever failed while there was no connection is asked for once more.
       unawaited(invalidate((path) => _resources[path]?.error != null));
-      if (news['seq'] == since) return;
+      if (news['seq'] == since && news['resync'] != true) return;
       final everything = news['resync'] == true;
       final cards = (news['cardIds'] as List).cast<String>();
       await invalidate((path) => path.startsWith('/me/notifications') ||
@@ -324,31 +328,22 @@ class Session extends ChangeNotifier {
   }
 
   /* ---- saved copies --------------------------------------------------------- */
-  static Future<Directory> _root() async => Directory('${(await getApplicationSupportDirectory()).path}/saved');
-  // The folder is named after server and person, so one account can never read another's copy.
-  Future<Directory> _folder() async => Directory('${(await _root()).path}/${base64Url.encode(utf8.encode(account.key)).replaceAll('=', '')}');
-  Future<File> _file(String path) async => File('${(await _folder()).path}/${path.replaceAll(RegExp('[^a-zA-Z0-9-]'), '_')}.json');
-  Future<dynamic> _readSaved(String path) async {
-    try { return jsonDecode(await (await _file(path)).readAsString()); } catch (_) { return null; }
-  }
+  Future<File> _file(String path) async => File('${(await savedFolder(account.key)).path}/${fileName(path)}');
+  Future<dynamic> _readSaved(String path) async => readJson(await _file(path));
   Future<void> _save(String path, dynamic data) async {
     try {
       final file = await _file(path);
-      if (_closed) return;
-      await file.parent.create(recursive: true);
-      final part = File('${file.path}.part');
-      await part.writeAsString(jsonEncode(data));
-      await part.rename(file.path);
+      if (!_closed) await writeJson(file, data);
     } catch (_) {/* A full disk must not stop the work. */}
   }
   Future<void> forgetSaved() async {
-    try { await (await _folder()).delete(recursive: true); } catch (_) {/* Nothing was saved. */}
+    try { await (await savedFolder(account.key)).delete(recursive: true); } catch (_) {/* Nothing was saved. */}
   }
 
   void close() { _closed = true; pause(); api.close(); }
 }
 
-/// Every account on this phone, kept in the system's encrypted storage.
+/// Every account on this phone, kept in the system's encrypted storage. Work done without an account is one more entry in the list.
 class Accounts extends ChangeNotifier {
   static const _storage = FlutterSecureStorage();
   final list = <Account>[];
@@ -358,6 +353,19 @@ class Accounts extends ChangeNotifier {
   bool adding = false;
   /// Filled in on the sign-in form: the server and address of an account whose session ended.
   Account? returning;
+  /// What was written on this phone without signing in, until it has moved into an account.
+  PhoneApi? _phone;
+  Timer? _later;
+  /// True while that work is on its way into the account.
+  bool moving = false;
+  /// Called when it has arrived, or with the reason it cannot.
+  void Function(ApiError? problem)? onMoved;
+
+  Account? get phone => list.where((item) => item.onPhone).firstOrNull;
+  /// Signing in will bring something along.
+  bool get bringsWork => phone != null && !_phone!.book.untouched;
+
+  Account _entry(PhoneApi phone) => Account(server: PhoneApi.address, userId: phone.userId, name: phone.book.me['name'], email: '', token: '');
 
   Future<void> load() async {
     String? active;
@@ -372,26 +380,40 @@ class Accounts extends ChangeNotifier {
       // Restored to a new phone, the old encryption key is gone: start from the sign-in form.
       await _storage.deleteAll();
     }
+    if (_phone = await PhoneApi.open() case final phone?) {
+      // Signed out before everything had moved: it is this phone's again.
+      if (phone.joining != null && !list.any((item) => item.key == phone.joining)) await phone.join(null, imported: phone.imported);
+      if (phone.joining == null) list.add(_entry(phone));
+    }
     final account = list.where((item) => item.key == active && item.token != null).firstOrNull ?? list.where((item) => item.token != null).firstOrNull;
     if (account != null) { await use(account); } else { returning = list.firstOrNull; }
     ready = true;
     notifyListeners();
+    unawaited(_bring());
   }
 
-  Future<void> _store() => _storage.write(key: 'accounts', value: jsonEncode({'active': session?.account.key, 'list': [for (final item in list) item.toJson()]}));
+  Future<void> _store() => _storage.write(key: 'accounts', value: jsonEncode({'active': session?.account.key, 'list': [for (final item in list) if (!item.onPhone) item.toJson()]}));
 
   Future<void> use(Account account, {String? workspace}) async {
-    if (session?.account.key == account.key) return;
+    if (session?.account.key == account.key) { stopAdding(); return; }
     if (account.token == null) { returning = account; adding = true; notifyListeners(); return; }
     session?.close();
     late final Session next;
-    next = Session(account, onSignedOut: () => _ended(next));
+    next = Session(account, api: account.onPhone ? _phone : null, onSignedOut: () => _ended(next));
     session = next..api.locale = language;
     adding = false;
     returning = null;
     await next.start(workspace: workspace);
     await _store();
     notifyListeners();
+    unawaited(_bring());
+  }
+
+  /// Starts without an account.
+  Future<void> stayOnPhone() async {
+    final phone = _phone ??= await PhoneApi.create();
+    if (this.phone == null) list.add(_entry(phone));
+    await use(this.phone!);
   }
 
   Future<void> signIn(Uri server, String email, String password) async {
@@ -406,10 +428,68 @@ class Accounts extends ChangeNotifier {
       list
         ..removeWhere((item) => item.key == account.key)
         ..add(account);
+      await _promise(account);
       await use(account);
     } finally {
       door.close();
     }
+  }
+
+  /// Notes on disk that this phone's work belongs to [account] from now on, so nothing that happens on the way can lose or double it.
+  Future<void> _promise(Account account) async {
+    final phone = _phone, entry = this.phone;
+    if (phone == null || entry == null) return;
+    if (session?.account == entry) { session!.close(); session = null; }
+    list.remove(entry);
+    if (phone.book.untouched) { _phone = null; await phone.destroy(); return; }
+    await phone.join(account.key, imported: phone.imported);
+  }
+
+  /// Moves this phone's work into the account now in use. Interrupted, it goes on where it stopped.
+  Future<void> _bring() async {
+    _later?.cancel();
+    final phone = _phone, to = session;
+    if (phone == null || to == null || moving || phone.joining != to.account.key) return;
+    moving = true;
+    notifyListeners();
+    ApiError? problem;
+    try {
+      if (!phone.imported) {
+        await to.api.call('POST', '/me/import', body: phone.book.export(), timeout: const Duration(minutes: 2));
+        await phone.join(to.account.key, imported: true);
+      }
+      for (final (:card, :file, :blob) in await phone.unsent()) {
+        final path = '/w/${phone.book.id}/cards/$card/files';
+        final target = await to.api.call('POST', path, body: {for (final key in ['id', 'name', 'mime', 'size']) key: file[key]});
+        if (target['ready'] != true) {
+          await to.api.put(target['url'], blob.openRead(), file['size'], (target['headers'] as Map? ?? const {}).cast<String, String>());
+          await to.api.call('POST', '$path/${file['id']}/done', body: const {});
+        }
+        await blob.delete();
+      }
+      _phone = null;
+      await phone.destroy();
+      if (session == to) {
+        await to.resource('/me').refresh();
+        await to.openWorkspace(phone.book.id);
+        onMoved?.call(null);
+      }
+    } on ApiError catch (error) {
+      problem = error;
+    } on FileSystemException {
+      problem = const ApiError('server_error', 0);
+    } finally {
+      moving = false;
+    }
+    if (problem != null && [400, 404, 413].contains(problem.status) && problem.code != 'upload_incomplete') {
+      // Refused for good. It stays here as it was, still open to its owner.
+      await phone.join(null, imported: phone.imported);
+      list.add(_entry(phone));
+      onMoved?.call(problem);
+    } else if (problem != null) {
+      _later = Timer(const Duration(seconds: 30), _bring);
+    }
+    notifyListeners();
   }
 
   void _ended(Session which) {
@@ -422,16 +502,22 @@ class Accounts extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> signOut() async {
+  /// [delete] closes the account on the server for good; that has to succeed before anything here is forgotten.
+  Future<void> signOut({String? delete}) async {
     final current = session;
-    if (current == null) return;
-    // The server also forgets this phone, so notifications stop. Offline, the local sign-out still happens.
-    try { await current.api.call('POST', '/me/logout', timeout: const Duration(seconds: 6)); } on ApiError {/* The session expires by itself. */}
+    if (current == null || current.account.onPhone) return;
+    if (delete != null) {
+      await current.api.call('DELETE', '/me', body: {'password': delete});
+    } else {
+      // The server also forgets this phone, so notifications stop. Offline, the local sign-out still happens.
+      try { await current.api.call('POST', '/me/logout', timeout: const Duration(seconds: 6)); } on ApiError {/* The session expires by itself. */}
+    }
     current.close();
     await current.forgetSaved();
     list.remove(current.account);
     session = null;
     returning = null;
+    if (_phone case final phone? when phone.joining == current.account.key) { await phone.join(null, imported: phone.imported); list.add(_entry(phone)); }
     final next = list.where((item) => item.token != null).firstOrNull;
     if (next != null) await use(next);
     await _store();

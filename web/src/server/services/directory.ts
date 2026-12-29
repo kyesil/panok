@@ -2,12 +2,13 @@ import { and, eq } from "drizzle-orm";
 import { t } from "../db";
 import { found } from "../errors";
 import type { Ctx } from "./access";
-import { mutate } from "./mutation";
+import { already, mutate } from "./mutation";
 
 type OrganizationInput = Partial<Pick<typeof t.organizations.$inferInsert, "name" | "kind" | "phone" | "email" | "address" | "lat" | "lng" | "notes">>;
 type ContactInput = Partial<Pick<typeof t.contacts.$inferInsert, "name" | "title" | "phone" | "email">>;
 
-export const createLabel = (ctx: Ctx, input: { name: string; color: string }) => mutate(ctx, async (m) => {
+export const createLabel = (ctx: Ctx, input: { id?: string; name: string; color: string }) => mutate(ctx, async (m) => {
+  if (await already(m.tx, t.labels, ctx.workspaceId, input.id)) return { id: input.id! };
   m.touch("workspace");
   return (await m.tx.insert(t.labels).values({ workspaceId: ctx.workspaceId, ...input }).returning({ id: t.labels.id }))[0];
 });
@@ -23,7 +24,8 @@ export const deleteLabel = (ctx: Ctx, id: string) => mutate(ctx, async (m) => {
 const org = (ctx: Ctx, id: string) => and(eq(t.organizations.workspaceId, ctx.workspaceId), eq(t.organizations.id, id));
 const person = (ctx: Ctx, id: string) => and(eq(t.contacts.workspaceId, ctx.workspaceId), eq(t.contacts.id, id));
 
-export const createOrganization = (ctx: Ctx, input: OrganizationInput & { name: string }) => mutate(ctx, async (m) => {
+export const createOrganization = (ctx: Ctx, input: OrganizationInput & { id?: string; name: string }) => mutate(ctx, async (m) => {
+  if (await already(m.tx, t.organizations, ctx.workspaceId, input.id)) return { id: input.id! };
   m.touch("workspace");
   return (await m.tx.insert(t.organizations).values({ ...input, workspaceId: ctx.workspaceId }).returning({ id: t.organizations.id }))[0];
 });
@@ -38,7 +40,8 @@ export const deleteOrganization = (ctx: Ctx, id: string) => mutate(ctx, async (m
   found((await m.tx.delete(t.organizations).where(org(ctx, id)).returning({ id: t.organizations.id }))[0]);
 });
 
-export const createContact = (ctx: Ctx, organizationId: string, input: ContactInput & { name: string }) => mutate(ctx, async (m) => {
+export const createContact = (ctx: Ctx, organizationId: string, input: ContactInput & { id?: string; name: string }) => mutate(ctx, async (m) => {
+  if (await already(m.tx, t.contacts, ctx.workspaceId, input.id)) return { id: input.id! };
   found((await m.tx.select({ id: t.organizations.id }).from(t.organizations).where(org(ctx, organizationId)))[0]);
   m.touch("workspace");
   return (await m.tx.insert(t.contacts).values({ ...input, workspaceId: ctx.workspaceId, organizationId }).returning({ id: t.contacts.id }))[0];

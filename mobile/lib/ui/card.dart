@@ -61,7 +61,7 @@ class _CardScreenState extends State<CardScreen> {
       return Scaffold(
         appBar: AppBar(title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(ws.column(card.columnId)?.name ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: context.type.titleMedium),
-          Text('${ws.board(card.boardId)?.name ?? ''} · #${card.number}', maxLines: 1, overflow: TextOverflow.ellipsis, style: context.type.bodySmall),
+          Text('${ws.board(card.boardId)?.name ?? ''}${card.number > 0 ? ' · #${card.number}' : ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: context.type.bodySmall),
         ]), titleSpacing: 0, actions: [
           IconButton(tooltip: t('comment'), icon: const Icon(LucideIcons.messageSquare, size: 21), onPressed: () { setState(() => _history = false); WidgetsBinding.instance.addPostFrameCallback((_) { final place = _composer.currentContext; if (place != null) Scrollable.ensureVisible(place, alignment: .1, duration: MediaQuery.disableAnimationsOf(place) ? Duration.zero : const Duration(milliseconds: 260), curve: Curves.easeOutCubic); _writing.requestFocus(); }); }),
           IconButton(onPressed: () => patchCard(card, {'watching': !card.watcherIds.contains(session.userId)}, {'watcherIds': card.watcherIds.contains(session.userId) ? (card.watcherIds.toList()..remove(session.userId)) : [...card.watcherIds, session.userId]}),
@@ -123,7 +123,7 @@ class _CardScreenState extends State<CardScreen> {
       for (final file in card.files) ListTile(
         contentPadding: const EdgeInsets.only(left: 12, right: 2), onTap: () => _open(card, file),
         leading: ClipRRect(borderRadius: BorderRadius.circular(6), child: SizedBox.square(dimension: 44, child: RegExp(r'^image/(png|jpe?g|gif|webp)$').hasMatch(file['mime'])
-          ? Image.network('${session.api.url('$_path/files/${file['id']}')}', headers: session.api.headers, fit: BoxFit.cover, cacheWidth: 132, errorBuilder: (_, _, _) => const Icon(LucideIcons.image), excludeFromSemantics: true)
+          ? Image(image: ResizeImage(session.api.picture('$_path/files/${file['id']}'), width: 132), fit: BoxFit.cover, errorBuilder: (_, _, _) => const Icon(LucideIcons.image), excludeFromSemantics: true)
           : ColoredBox(color: context.colors.onSurface.withValues(alpha: .06), child: Icon(file['mime'] == 'application/pdf' ? LucideIcons.fileText : LucideIcons.file, size: 20)))),
         title: Text(file['name'], maxLines: 1, overflow: TextOverflow.ellipsis), subtitle: Text('${fileSize(file['size'])} · ${ago(parseDate(file['createdAt']))}'),
         trailing: IconButton(tooltip: '${t('delete')}: ${file['name']}', icon: Icon(LucideIcons.trash2, size: 18, color: context.shades.muted), onPressed: () async { if (await confirm(context, title: file['name'], text: t('deleteFileAsk'), action: t('delete'))) await send('DELETE', '/cards/${card.id}/files/${file['id']}'); }),
@@ -181,8 +181,8 @@ class _CardScreenState extends State<CardScreen> {
     'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'pptx' => 'application/vnd.openxmlformats-officedocument.presentationml.presentation', _ => 'application/octet-stream',
   };
 
-  void _menu(BuildContext context, CardData card) => sheet<void>(context, title: '#${card.number}', builder: (inner) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-    ListTile(leading: const Icon(LucideIcons.link, size: 20), title: Text(t('copyLink')), onTap: () async { Navigator.pop(inner); await Clipboard.setData(ClipboardData(text: '${session.account.server.resolve('/ui/w/${ws.id}/c/${card.id}')}')); toast(t('copied')); }),
+  void _menu(BuildContext context, CardData card) => sheet<void>(context, title: card.number > 0 ? '#${card.number}' : card.title, builder: (inner) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    if (!onPhone) ListTile(leading: const Icon(LucideIcons.link, size: 20), title: Text(t('copyLink')), onTap: () async { Navigator.pop(inner); await Clipboard.setData(ClipboardData(text: '${session.account.server.resolve('/ui/w/${ws.id}/c/${card.id}')}')); toast(t('copied')); }),
     if (!card.archived) ListTile(leading: const Icon(LucideIcons.archive, size: 20), title: Text(t('archive')), onTap: () async {
       Navigator.pop(inner);
       if (!await patchCard(card, {'archived': true}, const {})) return;

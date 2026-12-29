@@ -48,6 +48,7 @@ function Profile() {
   const [name, setName] = useState(user.name);
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
+  const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState("");
   const toggle = (key: string) => <input type="checkbox" className="toggle toggle-primary" checked={user.prefs[key] !== false} onChange={(event) => void setPrefs({ [key]: event.target.checked })} />;
   return (
@@ -77,7 +78,33 @@ function Profile() {
           <button className="btn" disabled={!current || next.length < 8}>{s.changePassword}</button>
         </form>
       </Part>
+      <Part title={s.deleteAccount} action={<a href="/privacy" className="flex min-h-9 items-center text-sm font-medium underline-offset-4 hover:underline">{s.privacy}</a>}>
+        <button className="btn text-error" onClick={() => setLeaving(true)}>{s.deleteAccount}</button>
+      </Part>
+      {leaving && <DeleteAccount onClose={() => setLeaving(false)} />}
     </>
+  );
+}
+
+function DeleteAccount({ onClose }: { onClose: () => void }) {
+  const s = useS();
+  const { user } = useMe();
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  return (
+    <Dialog label={s.deleteAccount} onClose={onClose}>
+      <form className="space-y-4 p-5" onSubmit={async (event) => {
+        event.preventDefault(); setError(""); setBusy(true);
+        try { await api("DELETE", "/me", { password }); location.assign("/"); } catch (failure) { setError(errorText(s, failure)); setBusy(false); }
+      }}>
+        <div><h2 className="text-lg font-semibold">{s.deleteAccount}</h2><p className="mt-2 text-muted">{s.deleteAccountAsk}</p></div>
+        <input type="email" hidden autoComplete="username" readOnly value={user.email} />
+        <Field label={s.currentPassword}><input type="password" required autoFocus autoComplete="current-password" className="input w-full" value={password} onChange={(event) => setPassword(event.target.value)} /></Field>
+        {error && <p role="alert" className="text-sm text-error">{error}</p>}
+        <div className="flex justify-end gap-2"><button type="button" className="btn btn-ghost" onClick={onClose}>{s.cancel}</button><button className="btn btn-error" disabled={busy || !password}>{s.deleteAccount}</button></div>
+      </form>
+    </Dialog>
   );
 }
 

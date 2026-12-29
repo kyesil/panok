@@ -38,7 +38,9 @@ class _PanokAppState extends State<PanokApp> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _speak();
-    accounts.addListener(_accountsChanged);
+    accounts
+      ..addListener(_accountsChanged)
+      ..onMoved = (problem) => toast(problem == null ? t('arrived') : t('cannotMove', errorText(problem)));
     unawaited(_begin());
   }
   Future<void> _begin() async {
@@ -72,6 +74,7 @@ class _PanokAppState extends State<PanokApp> with WidgetsBindingObserver {
       _session?.removeListener(_sessionChanged);
       _session = now?..addListener(_sessionChanged);
       now?.onNotice = (note) => toast('${describeNotice(note.type, note.data)}: ${note.cardTitle}', action: t('show'), run: () => openNotice(workspaceId: note.workspaceId, cardId: note.cardId));
+      now?.api.onLost = (why) => toast(t('lostChange', errorText(why)));
       navigator.currentState?.popUntil((route) => route.isFirst);
       tab.value = 0;
       if (now != null) unawaited(Push.register(now));

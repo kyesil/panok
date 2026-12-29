@@ -56,7 +56,7 @@ class _ComposerState extends State<Composer> {
     final word = _asking == null ? null : fold(_asking!.word);
     // Two colleagues with one name are told apart by their address, here and in the text itself.
     String called(MemberData member) => ws.members.any((other) => other.id != member.id && other.name == member.name) ? '${member.name} (${member.email.split('@').first})' : member.name;
-    final people = word == null ? const <(String, String)>[] : [for (final member in ws.members) if (member.id != session.userId) (member.id, called(member)), ('panok', 'Panok')].where((person) => fold(person.$2).startsWith(word) || fold(person.$2).split(' ').any((part) => part.startsWith(word))).take(5).toList();
+    final people = word == null ? const <(String, String)>[] : [for (final member in ws.members) if (member.id != session.userId) (member.id, called(member)), if (!onPhone) ('panok', 'Panok')].where((person) => fold(person.$2).startsWith(word) || fold(person.$2).split(' ').any((part) => part.startsWith(word))).take(5).toList();
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (people.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 6), child: Panel(margin: EdgeInsets.zero, child: Lines([for (final (id, name) in people) ListTile(dense: true, minTileHeight: 46, leading: Avatar(id: id == 'panok' ? null : id, name: name), title: Text(name, style: context.type.bodyMedium), onTap: () => _pick(id, name))]))),
       TextField(

@@ -5,13 +5,14 @@ import type { ColumnKind } from "../db/schema";
 import { AppError, found } from "../errors";
 import { requireRole, type Ctx } from "./access";
 import { discard, keysUnder } from "./files";
-import { mutate } from "./mutation";
+import { already, mutate } from "./mutation";
 import { positionBefore } from "./position";
 import { insertBoard } from "./workspaces";
 
 const own = (ctx: Ctx, id: string) => and(eq(t.boards.workspaceId, ctx.workspaceId), eq(t.boards.id, id));
 
-export const createBoard = (ctx: Ctx, input: { name: string; color: string; locale: Locale }) => mutate(ctx, async (m) => {
+export const createBoard = (ctx: Ctx, input: { id?: string; /** For the five first columns, in order. */ columnIds?: string[]; name: string; color: string; locale: Locale }) => mutate(ctx, async (m) => {
+  if (await already(m.tx, t.boards, ctx.workspaceId, input.id)) return { id: input.id! };
   const rows = await m.tx.select({ id: t.boards.id, position: t.boards.position }).from(t.boards)
     .where(eq(t.boards.workspaceId, ctx.workspaceId)).orderBy(asc(t.boards.position));
   const board = await insertBoard(m.tx, { workspaceId: ctx.workspaceId, createdBy: ctx.userId, position: positionBefore(rows, null), ...input });
@@ -54,7 +55,8 @@ async function syncCompletion(tx: Tx, columnId: string, kind: ColumnKind) {
   else await tx.update(t.cards).set({ completedAt: null }).where(eq(t.cards.columnId, columnId));
 }
 
-export const createColumn = (ctx: Ctx, boardId: string, input: { name: string; kind: ColumnKind }) => mutate(ctx, async (m) => {
+export const createColumn = (ctx: Ctx, boardId: string, input: { id?: string; name: string; kind: ColumnKind }) => mutate(ctx, async (m) => {
+  if (await already(m.tx, t.columns, ctx.workspaceId, input.id)) return { id: input.id! };
   found((await m.tx.select({ id: t.boards.id }).from(t.boards).where(own(ctx, boardId)))[0]);
   const rows = await columnRows(m.tx, ctx, boardId);
   const [column] = await m.tx.insert(t.columns)

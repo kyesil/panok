@@ -61,7 +61,9 @@ class Head extends StatelessWidget {
   final String title;
   final List<Widget> tools;
   @override
-  Widget build(BuildContext context) => Padding(padding: const EdgeInsets.fromLTRB(16, 10, 6, 6), child: Row(children: [
+  Widget build(BuildContext context) => Column(mainAxisSize: MainAxisSize.min, children: [_bar(context), const SyncLine()]);
+
+  Widget _bar(BuildContext context) => Padding(padding: const EdgeInsets.fromLTRB(16, 10, 6, 6), child: Row(children: [
     Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Semantics(header: true, child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.type.headlineMedium)),
       if (session.workspaces.length > 1) Text(ws.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.type.bodySmall),
@@ -76,6 +78,8 @@ class Head extends StatelessWidget {
     Widget item(IconData icon, String text, VoidCallback run, {String? under, Widget? end}) => ListTile(leading: Icon(icon, size: 21), title: Text(text), subtitle: under == null ? null : Text(under), trailing: end, onTap: run);
     const mark = Icon(LucideIcons.check, size: 18);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (onPhone) item(LucideIcons.cloudUpload, t('signInAndSync'), () { Navigator.pop(inner); accounts.startAdding(); }, under: t('signInAndSyncHint'))
+      else ...[
       Heading(t('workspaces')),
       for (final one in session.workspaces) item(LucideIcons.users, one['name'], () { Navigator.pop(inner); session.openWorkspace(one['id']); }, end: one['id'] == ws.id ? mark : null),
       item(LucideIcons.plus, t('newWorkspace'), () async {
@@ -84,17 +88,20 @@ class Head extends StatelessWidget {
         final made = await attempt<Object>(() async => await session.api.call('POST', '/me/workspaces', body: {'name': name, 'locale': language}));
         if (made is Map) { if (inner.mounted) Navigator.pop(inner); await session.resource('/me').refresh(); await session.openWorkspace(made['id']); }
       }),
+      ],
       const Divider(),
-      item(LucideIcons.sparkles, t('askPanok'), () => go(const AskScreen())),
+      if (!onPhone) item(LucideIcons.sparkles, t('askPanok'), () => go(const AskScreen())),
       item(LucideIcons.building2, t('organizations'), () => go(const OrganizationsScreen())),
       item(LucideIcons.settings, t('settings'), () => go(const SettingsScreen())),
       if (accounts.list.length > 1) ...[
         Heading(t('accounts')),
-        for (final account in accounts.list) ListTile(leading: Avatar(id: account.userId, name: account.name), title: Text(account.name), subtitle: Text('${account.server.host}${account.token == null ? ' · ${t('signedOut')}' : ''}'), trailing: account == accounts.session?.account ? mark : null, onTap: () { Navigator.pop(inner); accounts.use(account); }),
+        for (final account in accounts.list) ListTile(leading: Avatar(id: account.userId, name: account.name), title: Text(account.name), subtitle: Text('${placeOf(account)}${account.token == null ? ' · ${t('signedOut')}' : ''}'), trailing: account == accounts.session?.account ? mark : null, onTap: () { Navigator.pop(inner); accounts.use(account); }),
       ],
+      if (!onPhone) ...[
       const Divider(),
       item(LucideIcons.userPlus, t('addAccount'), () { Navigator.pop(inner); accounts.startAdding(); }),
-      item(LucideIcons.logOut, t('signOut'), () async { if (await confirm(inner, title: t('signOut'), text: t('signOutAsk'), action: t('signOut'), danger: false)) { if (inner.mounted) Navigator.pop(inner); await accounts.signOut(); } }),
+      item(LucideIcons.logOut, t('signOut'), () async { if (await askSignOut(inner)) { if (inner.mounted) Navigator.pop(inner); await accounts.signOut(); } }),
+      ],
     ]);
   });
 }

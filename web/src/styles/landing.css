@@ -74,7 +74,9 @@
 .landing .end { display: grid; gap: 2.5rem clamp(2rem, 7vw, 7rem); align-items: center; padding: 1rem var(--pad) clamp(5rem, 11vw, 10rem); }
 .landing .end img { width: clamp(9rem, 22vw, 19rem); height: auto; }
 .landing .end p { margin: 1.1rem 0 1.8rem; max-width: 42ch; font-size: 1.1rem; color: var(--soft); }
-.landing footer { padding: 1.5rem var(--pad) calc(1.5rem + env(safe-area-inset-bottom)); font-size: .95rem; color: var(--soft); }
+.landing footer a { display: inline-flex; align-items: center; min-height: 2.75rem; text-underline-offset: .3em; }
+.landing footer a:hover { text-decoration: underline; }
+.landing footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .25rem 1.5rem; padding: 1.5rem var(--pad) calc(1.5rem + env(safe-area-inset-bottom)); font-size: .95rem; color: var(--soft); }
 
 @media (min-width: 52rem) {
   .landing .lead { grid-template-columns: 1.6fr 1fr; } .landing .pair { grid-template-columns: 1fr 1fr; } .landing .end { grid-template-columns: auto 1fr; }

@@ -50,7 +50,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => PopScope(canPop: accounts.session == null, onPopInvokedWithResult: (popped, _) { if (!popped) accounts.stopAdding(); }, child: Scaffold(
     body: SafeArea(child: Stack(children: [
       if (accounts.session != null) IconButton(onPressed: accounts.stopAdding, tooltip: t('back'), icon: const Icon(LucideIcons.arrowLeft)),
       Center(child: SingleChildScrollView(
@@ -65,13 +65,15 @@ class _LoginScreenState extends State<LoginScreen> {
           )),
           const SizedBox(height: 24),
           Semantics(header: true, child: Text(t('signInTitle'), style: context.type.headlineMedium)),
+          if (accounts.bringsWork) Padding(padding: const EdgeInsets.only(top: 8), child: Text(t('bringsWork'), style: context.type.bodyMedium!.copyWith(color: context.shades.muted))),
           const SizedBox(height: 24),
           AnimatedSize(duration: const Duration(milliseconds: 200), curve: Curves.easeOutCubic, alignment: Alignment.topCenter, child: !_asksHost ? const SizedBox(width: double.infinity) : Padding(
             padding: const EdgeInsets.only(bottom: 14, top: 6),
             child: TextField(
               controller: _host, keyboardType: TextInputType.url, autocorrect: false, textInputAction: TextInputAction.next,
               decoration: InputDecoration(labelText: t('server'), helperText: t('serverHint'), errorText: _hostError, prefixIcon: const Icon(LucideIcons.server, size: 19),
-                suffixIcon: IconButton(tooltip: t('serverDefault'), icon: const Icon(LucideIcons.x, size: 19), onPressed: () => setState(() { _asksHost = false; _hostError = null; _host.text = _show(Uri.parse(defaultServer)); }))),
+                // "Next" on the keyboard goes to the next field, not to this button.
+                suffixIcon: ExcludeFocusTraversal(child: IconButton(tooltip: t('serverDefault'), icon: const Icon(LucideIcons.x, size: 19), onPressed: () => setState(() { _asksHost = false; _hostError = null; _host.text = _show(Uri.parse(defaultServer)); })))),
             ),
           )),
           TextField(controller: _email, keyboardType: TextInputType.emailAddress, autocorrect: false, autofillHints: const [AutofillHints.username], textInputAction: TextInputAction.next, decoration: InputDecoration(labelText: t('email'))),
@@ -85,10 +87,15 @@ class _LoginScreenState extends State<LoginScreen> {
           FilledButton(onPressed: _busy ? null : _enter, child: _busy ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)) : Text(t('signIn'))),
           const SizedBox(height: 6),
           TextButton(onPressed: () { final server = _asksHost ? parseServer(_host.text) : Uri.parse(defaultServer); if (server != null) openUrl(server.resolve('/forgot?lang=$language')); }, child: Text(t('forgot'))),
+          if (accounts.phone == null) ...[
+            const SizedBox(height: 10),
+            OutlinedButton(onPressed: _busy ? null : () => attempt(() async { await accounts.stayOnPhone(); return true; }), child: Text(t('withoutAccount'))),
+            Padding(padding: const EdgeInsets.only(top: 8, bottom: 8), child: Text(t('withoutAccountHint'), textAlign: TextAlign.center, style: context.type.bodySmall)),
+          ],
           Padding(padding: const EdgeInsets.only(top: 8), child: Text(t('inviteOnly'), textAlign: TextAlign.center, style: context.type.bodySmall)),
-          for (final account in accounts.list.where((item) => item.token != null && item != accounts.session?.account)) ListTile(leading: Avatar(id: account.userId, name: account.name), title: Text(account.name), subtitle: Text(account.server.host), onTap: () => accounts.use(account)),
+          for (final account in accounts.list.where((item) => item.token != null && item != accounts.session?.account)) ListTile(leading: Avatar(id: account.userId, name: account.name), title: Text(account.name), subtitle: Text(placeOf(account)), onTap: () => accounts.use(account)),
         ]))),
       )),
     ])),
-  );
+  ));
 }

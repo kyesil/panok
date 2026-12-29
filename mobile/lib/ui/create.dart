@@ -42,7 +42,7 @@ class _CreateState extends State<_Create> {
     if (!mounted) return;
     setState(() => _busy = false);
     if (made is! Map) return;
-    if (session.prefs['lastBoard'] != _board) attempt(() async { await session.savePrefs({'lastBoard': _board}); return true; });
+    if (session.prefs['lastBoard'] != _board) session.savePrefs({'lastBoard': _board}).ignore();
     Navigator.pop(context);
     if (open) { openCard(made['id']); } else { toast('“${_title.text.trim()}”', action: t('show'), run: () => openCard(made['id'])); }
   }

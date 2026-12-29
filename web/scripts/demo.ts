@@ -81,7 +81,7 @@ for (const sample of [...samples].sort((a, b) => b.hours - a.hours)) {
     columnId: columnIds[sample.board][0], title: sample.title, description: sample.text, assigneeIds: sample.who?.map((key) => team[key].userId), labelIds: sample.labels?.map((name) => label[name]),
     organizationId: sample.org && orgs[sample.org].id, contactId: sample.org && orgs[sample.org].contact, ...sample.due,
   });
-  for (const [title, done] of sample.subtasks ?? []) { const subtask = await addSubtask(me, id, title); if (done) await updateSubtask(team[sample.who?.[0] ?? "me"], id, subtask.id, { done }); }
+  for (const [title, done] of sample.subtasks ?? []) { const subtask = await addSubtask(me, id, { title }); if (done) await updateSubtask(team[sample.who?.[0] ?? "me"], id, subtask.id, { done }); }
   const mover = team[sample.who?.find((key) => key !== "me") ?? "ayse"];
   if (sample.column) await moveCard(mover, id, { columnId: columnIds[sample.board][sample.column] });
   if (sample.board === "yazilim" && sample.who?.[0] === "mert") await updateCard(me, id, { watching: true });

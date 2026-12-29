@@ -8,13 +8,18 @@ import { storage, writeLocal } from "../storage";
 import { enter, type Actor, type Ctx } from "./access";
 import { mutate } from "./mutation";
 
-export async function startUpload(ctx: Ctx, cardId: string, input: { name: string; mime: string; size: number }) {
+export async function startUpload(ctx: Ctx, cardId: string, input: { id?: string; name: string; mime: string; size: number }) {
   if (ctx.key?.scope === "read") throw new AppError("read_only_key");
   if (input.size > env.maxUploadBytes) throw new AppError("file_too_large", undefined, { max: env.maxUploadBytes });
   found((await db.select({ id: t.cards.id }).from(t.cards).where(and(eq(t.cards.workspaceId, ctx.workspaceId), eq(t.cards.id, cardId))))[0]);
-  const id = randomUUID();
+  const id = input.id ?? randomUUID();
   const storageKey = `${ctx.workspaceId}/${id}`;
-  await db.insert(t.attachments).values({ id, workspaceId: ctx.workspaceId, cardId, uploaderId: ctx.userId, storageKey, ...input });
+  const made = await db.insert(t.attachments).values({ workspaceId: ctx.workspaceId, cardId, uploaderId: ctx.userId, storageKey, ...input, id }).onConflictDoNothing().returning({ id: t.attachments.id });
+  if (!made.length) {
+    // A phone that lost the answer asks again: go on where it stopped, or say that the file is already here.
+    const [known] = await db.select().from(t.attachments).where(and(eq(t.attachments.id, id), eq(t.attachments.workspaceId, ctx.workspaceId), eq(t.attachments.cardId, cardId), eq(t.attachments.uploaderId, ctx.userId), eq(t.attachments.size, input.size)));
+    if (found(known).status === "ready") return { id, ready: true };
+  }
   return { id, ...(await storage().upload({ id, key: storageKey, mime: input.mime, size: input.size })) };
 }
 

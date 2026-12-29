@@ -101,3 +101,12 @@ export async function mutate<T>(
   if (notified) background("outbox", dispatchOutbox);
   return result;
 }
+
+type Named = typeof t.boards | typeof t.columns | typeof t.labels | typeof t.organizations | typeof t.contacts | typeof t.subtasks | typeof t.comments;
+/** Whether a request that carries its own id has been here before. An id used in another workspace is not found, as if it did not exist. */
+export async function already(tx: Tx, table: Named, workspaceId: string, id: string | undefined) {
+  if (!id) return false;
+  const [row] = await tx.select({ workspaceId: table.workspaceId }).from(table as typeof t.labels).where(eq(table.id, id));
+  if (row && row.workspaceId !== workspaceId) throw new AppError("not_found");
+  return !!row;
+}

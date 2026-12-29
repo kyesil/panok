@@ -16,6 +16,7 @@ import * as boards from "../services/boards";
 import * as cards from "../services/cards";
 import * as directory from "../services/directory";
 import * as files from "../services/files";
+import { importPhoneBook } from "../services/import";
 import { maybeRunReminders, runMaintenance, startScheduler } from "../services/reminders";
 import * as workspaces from "../services/workspaces";
 
@@ -33,6 +34,8 @@ const color = z.enum(["sage", "lagoon", "sky", "slate", "rose", "apricot", "sand
 const locale = z.enum(["tr", "en"]);
 const optionalText = (max: number) => z.string().trim().max(max).nullish().transform((value) => (value === undefined ? undefined : value || null));
 const kind = z.enum(["normal", "done", "cancelled"]);
+/** A phone that was offline names what it made itself, so sending it twice makes one. */
+const given = { id: uuid.optional() };
 
 async function body<S extends z.ZodType>(c: C, schema: S): Promise<z.output<S>> {
   const parsed = schema.safeParse(await c.req.json().catch(() => ({})));
@@ -191,6 +194,33 @@ me.post("/workspaces", async (c) => {
   return c.json({ id: ctx.workspaceId }, 201);
 });
 
+const moment = date.nullish().transform((value) => value ?? null);
+const phoneBook = z.object({
+  id: uuid, name,
+  boards: z.array(z.object({ id: uuid, name, color, archived: z.boolean().default(false), columns: z.array(z.object({ id: uuid, name, kind })).min(1).max(50) })).min(1).max(200),
+  labels: z.array(z.object({ id: uuid, name: z.string().trim().min(1).max(60), color })).max(500),
+  organizations: z.array(z.object({
+    id: uuid, name, kind: z.enum(["municipality", "company", "other"]), phone: optionalText(40), email: optionalText(200), address: optionalText(500),
+    lat: z.number().min(-90).max(90).nullish(), lng: z.number().min(-180).max(180).nullish(), notes: optionalText(5000),
+  })).max(5000),
+  contacts: z.array(z.object({ id: uuid, organizationId: uuid, name, title: optionalText(120), phone: optionalText(40), email: optionalText(200) })).max(10_000),
+  cards: z.array(z.object({
+    id: uuid, number: z.number().int().min(1).max(1_000_000), columnId: uuid, title: z.string().trim().min(1).max(300), description: z.string().max(50_000).default(""), startAt: moment, dueAt: moment, dueHasTime: z.boolean().default(false),
+    remindMinutes: z.number().int().min(0).max(43_200).nullish().transform((value) => value ?? null), completedAt: moment, archivedAt: moment, createdAt: date, lastMovedAt: date,
+    organizationId: uuid.nullish().transform((value) => value ?? null), contactId: uuid.nullish().transform((value) => value ?? null), labelIds: z.array(uuid).max(50), mine: z.boolean(), watching: z.boolean(),
+    subtasks: z.array(z.object({ id: uuid, title: z.string().trim().min(1).max(300), doneAt: moment, mine: z.boolean().default(false) })).max(500),
+    comments: z.array(z.object({ id: uuid, body: z.string().trim().min(1).max(10_000), createdAt: date, editedAt: moment })).max(2000),
+    activity: z.array(z.object({ type: z.string().regex(/^(card|subtask|comment|file)\.[a-z]+$/).max(40), data: z.record(z.string().max(40), z.unknown()), createdAt: date })).max(500),
+  })).max(20_000),
+});
+me.post("/import", async (c) => c.json(await importPhoneBook(c.get("session").actor, await body(c, phoneBook)), 201));
+
+me.delete("/", async (c) => {
+  await auth.deleteAccount(uid(c), (await body(c, z.object({ password: z.string().min(1).max(200) }))).password);
+  deleteCookie(c, COOKIE, { path: "/" });
+  return c.json({ ok: true });
+});
+
 me.get("/notifications", async (c) => {
   const { before, unread } = query(c, z.object({ before: date.optional(), unread: z.stringbool().optional() }));
   background("reminders", maybeRunReminders);
@@ -293,12 +323,12 @@ w.post("/invites", async (c) => {
 w.delete("/invites/:id", (c) => ok(c, workspaces.revokeInvite(cx(c), param(c, "id"))));
 
 w.post("/boards", async (c) => {
-  const input = await body(c, z.object({ name, color: color.default("sage"), locale: locale.optional() }));
+  const input = await body(c, z.object({ ...given, columnIds: z.array(uuid).max(5).optional(), name, color: color.default("sage"), locale: locale.optional() }));
   return c.json(await boards.createBoard(cx(c), { ...input, locale: input.locale ?? language(c) }), 201);
 });
 w.patch("/boards/:id", async (c) => ok(c, boards.updateBoard(cx(c), param(c, "id"), await body(c, z.object({ name: name.optional(), color: color.optional(), archived: z.boolean().optional(), beforeId: uuid.nullable().optional() })))));
 w.delete("/boards/:id", (c) => ok(c, boards.deleteBoard(cx(c), param(c, "id"))));
-w.post("/boards/:id/columns", async (c) => c.json(await boards.createColumn(cx(c), param(c, "id"), await body(c, z.object({ name, kind: kind.default("normal") }))), 201));
+w.post("/boards/:id/columns", async (c) => c.json(await boards.createColumn(cx(c), param(c, "id"), await body(c, z.object({ ...given, name, kind: kind.default("normal") }))), 201));
 w.patch("/boards/:id/columns/:column", async (c) => ok(c, boards.updateColumn(cx(c), param(c, "id"), param(c, "column"), await body(c, z.object({ name: name.optional(), kind: kind.optional(), beforeId: uuid.nullable().optional() })))));
 w.delete("/boards/:id/columns/:column", (c) => ok(c, boards.deleteColumn(cx(c), param(c, "id"), param(c, "column"), query(c, z.object({ moveTo: uuid.optional() })).moveTo)));
 
@@ -325,7 +355,7 @@ w.post("/cards/:id/move", async (c) => c.json(await cards.moveCard(cx(c), param(
 w.delete("/cards/:id", (c) => ok(c, cards.deleteCard(cx(c), param(c, "id"))));
 
 const title = z.string().trim().min(1).max(300);
-w.post("/cards/:id/subtasks", async (c) => c.json(await cards.addSubtask(cx(c), param(c, "id"), (await body(c, z.object({ title }))).title), 201));
+w.post("/cards/:id/subtasks", async (c) => c.json(await cards.addSubtask(cx(c), param(c, "id"), await body(c, z.object({ ...given, title }))), 201));
 w.patch("/cards/:id/subtasks/:sub", async (c) => ok(c, cards.updateSubtask(cx(c), param(c, "id"), param(c, "sub"), await body(c, z.object({ title: title.optional(), done: z.boolean().optional(), assigneeId: uuid.nullable().optional(), beforeId: uuid.nullable().optional() })))));
 w.delete("/cards/:id/subtasks/:sub", (c) => ok(c, cards.deleteSubtask(cx(c), param(c, "id"), param(c, "sub"))));
 
@@ -333,8 +363,8 @@ const text = z.object({ body: z.string().trim().min(1).max(10_000) });
 w.post("/cards/:id/comments", async (c) => {
   const ctx = cx(c);
   const cardId = param(c, "id");
-  const input = await body(c, text);
-  const { asksAssistant, ...comment } = await cards.addComment(ctx, cardId, input.body);
+  const input = await body(c, text.extend(given));
+  const { asksAssistant, ...comment } = await cards.addComment(ctx, cardId, input.body, { id: input.id });
   if (asksAssistant) background("assistant", async () => answerInComment(ctx, cardId, input.body, await preferences(ctx.userId)));
   return c.json({ ...comment, asksAssistant }, 201);
 });
@@ -342,7 +372,7 @@ w.patch("/cards/:id/comments/:comment", async (c) => ok(c, cards.updateComment(c
 w.delete("/cards/:id/comments/:comment", (c) => ok(c, cards.deleteComment(cx(c), param(c, "id"), param(c, "comment"))));
 
 w.post("/cards/:id/files", async (c) => c.json(await files.startUpload(cx(c), param(c, "id"), await body(c, z.object({
-  name: z.string().trim().min(1).max(200).transform((value) => value.replace(/[\u0000-\u001f/\\]/g, "_")), mime: z.string().max(150).transform((value) => (/^[\w.+-]+\/[\w.+-]+$/.test(value) ? value : "application/octet-stream")),
+  ...given, name: z.string().trim().min(1).max(200).transform((value) => value.replace(/[\u0000-\u001f/\\]/g, "_")), mime: z.string().max(150).transform((value) => (/^[\w.+-]+\/[\w.+-]+$/.test(value) ? value : "application/octet-stream")),
   size: z.number().int().min(1),
 }))), 201));
 w.post("/cards/:id/files/:file/done", (c) => ok(c, files.finishUpload(cx(c), param(c, "id"), param(c, "file"))));
@@ -357,7 +387,7 @@ w.get("/cards/:id/files/:file", async (c) => {
 w.delete("/cards/:id/files/:file", (c) => ok(c, files.removeFile(cx(c), param(c, "id"), param(c, "file"))));
 
 const label = z.object({ name: z.string().trim().min(1).max(60), color });
-w.post("/labels", async (c) => c.json(await directory.createLabel(cx(c), await body(c, label)), 201));
+w.post("/labels", async (c) => c.json(await directory.createLabel(cx(c), await body(c, label.extend(given))), 201));
 w.patch("/labels/:id", async (c) => ok(c, directory.updateLabel(cx(c), param(c, "id"), await body(c, label))));
 w.delete("/labels/:id", (c) => ok(c, directory.deleteLabel(cx(c), param(c, "id"))));
 
@@ -366,10 +396,10 @@ const organization = z.object({
   lat: z.number().min(-90).max(90).nullish(), lng: z.number().min(-180).max(180).nullish(), notes: optionalText(5000),
 });
 const contact = z.object({ name, title: optionalText(120), phone: optionalText(40), email: optionalText(200) });
-w.post("/organizations", async (c) => c.json(await directory.createOrganization(cx(c), await body(c, organization)), 201));
+w.post("/organizations", async (c) => c.json(await directory.createOrganization(cx(c), await body(c, organization.extend(given))), 201));
 w.patch("/organizations/:id", async (c) => ok(c, directory.updateOrganization(cx(c), param(c, "id"), await body(c, organization))));
 w.delete("/organizations/:id", (c) => ok(c, directory.deleteOrganization(cx(c), param(c, "id"))));
-w.post("/organizations/:id/contacts", async (c) => c.json(await directory.createContact(cx(c), param(c, "id"), await body(c, contact)), 201));
+w.post("/organizations/:id/contacts", async (c) => c.json(await directory.createContact(cx(c), param(c, "id"), await body(c, contact.extend(given))), 201));
 w.patch("/contacts/:id", async (c) => ok(c, directory.updateContact(cx(c), param(c, "id"), await body(c, contact))));
 w.delete("/contacts/:id", (c) => ok(c, directory.deleteContact(cx(c), param(c, "id"))));
 

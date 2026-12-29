@@ -25,6 +25,15 @@ describe("pages", () => {
     expect((await open("/", { cookie: "panok_lang=xx" })).text).toContain('<html lang="tr"');
   });
 
+  it("explains privacy in both languages, with the ways to delete an account", async () => {
+    const { status, text } = await open("/privacy");
+    expect(status).toBe(200);
+    expect(text).toContain("Hesabı sil");
+    expect(text).toContain('href="http://localhost:4321/privacy"');
+    expect((await open("/privacy?lang=en")).text).toContain("Delete account");
+    expect((await open("/")).text).toContain('href="/privacy"');
+  });
+
   it("offers only the public page to search engines", async () => {
     expect((await open("/")).text).toContain('<link rel="canonical" href="http://localhost:4321/"/>');
     for (const path of ["/login", "/forgot", "/ui/", "/nothing-here"]) expect((await open(path)).text).toContain('content="noindex"');

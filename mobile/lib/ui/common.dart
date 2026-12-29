@@ -19,6 +19,9 @@ final messenger = GlobalKey<ScaffoldMessengerState>();
 Session get session => accounts.session!;
 Workspace get ws => session.workspace!;
 
+String placeOf(Account account) => account.onPhone ? t('onThisPhone') : account.server.host;
+bool get onPhone => session.account.onPhone;
+
 /* ---- telling people things ------------------------------------------------ */
 String errorText(Object error) {
   final key = 'errors.${error is ApiError ? error.code : 'server_error'}';
@@ -426,6 +429,22 @@ Future<bool> chooseFor(CardData card, String key, Set<String> next) {
   if (added.isEmpty && removed.isEmpty) return Future.value(true);
   return patchCard(card, key == 'assigneeIds' ? {'assign': added, 'unassign': removed} : {'addLabels': added, 'removeLabels': removed}, {key: next.toList()});
 }
+
+/// Says that something is still on its way. Nothing is shown when all is well.
+class SyncLine extends StatelessWidget {
+  const SyncLine({super.key});
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(listenable: Listenable.merge([accounts, session.api.waiting]), builder: (context, _) {
+    final waiting = accounts.session?.api.waiting.value ?? 0;
+    if (waiting == 0 && !accounts.moving) return const SizedBox(width: double.infinity);
+    return Semantics(liveRegion: true, child: Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), child: Row(children: [
+      if (accounts.moving) const SizedBox.square(dimension: 15, child: CircularProgressIndicator(strokeWidth: 2)) else Icon(LucideIcons.cloudUpload, size: 17, color: context.shades.muted),
+      const SizedBox(width: 8), Expanded(child: Text(accounts.moving ? t('bringing') : t('waitingToSend', waiting), style: context.type.bodySmall)),
+    ])));
+  });
+}
+
+Future<bool> askSignOut(BuildContext context) => confirm(context, title: t('signOut'), text: session.api.waiting.value > 0 ? t('signOutUnsent', session.api.waiting.value) : t('signOutAsk'), action: t('signOut'), danger: session.api.waiting.value > 0);
 
 /// Something typed that did not reach the server. It waits here, apart from what is being typed next.
 class Unsaved extends StatelessWidget {

@@ -52,3 +52,5 @@ One registry of tools (`server/ai/tools.ts`) serves both ways in:
 
 ## Phone
 Flutter without a state library: `Session` holds one signed-in account, its cached resources and its optimistic changes; `Accounts` holds several servers side by side. Tokens are in the platform's secure storage. Answers are kept on disk, so the app opens with the last known state when offline. Firebase options come from `--dart-define-from-file`; without them the app builds and runs, without push.
+
+The screens talk to one `Api`, which comes in two more kinds. `PhoneApi` answers from `Book`, a copy of the server's rules in memory saved on the phone, for use without an account. `SyncedApi` talks to the server and keeps what cannot be sent now in a queue; ids are made on the phone, so sending twice does no harm. On sign-in the phone's work goes to `POST /api/me/import` in one transaction, files follow, and only then is the phone's copy deleted.

@@ -66,7 +66,7 @@ class _BoardScreenState extends State<BoardScreen> {
         title: Row(children: [Container(width: 12, height: 12, margin: const EdgeInsets.only(right: 10), decoration: BoxDecoration(color: context.hue(board.color).dot, borderRadius: BorderRadius.circular(4))), Expanded(child: Text(board.name, maxLines: 1, overflow: TextOverflow.ellipsis))]),
         titleSpacing: 0,
         actions: [
-          IconButton(tooltip: t(list ? 'board' : 'list'), icon: Icon(list ? LucideIcons.columns3 : LucideIcons.rows3), onPressed: () => attempt(() async { await session.savePrefs({'view:${board.id}': list ? 'board' : 'list'}); return true; })),
+          IconButton(tooltip: t(list ? 'board' : 'list'), icon: Icon(list ? LucideIcons.columns3 : LucideIcons.rows3), onPressed: () => session.savePrefs({'view:${board.id}': list ? 'board' : 'list'}).ignore()),
           FilterButton(filter: shown, board: true, sorts: list, onChange: (next) => setState(() => _filter = next.copy(boards: {widget.id}))),
           IconButton(tooltip: t('boardSettings'), icon: const Icon(LucideIcons.ellipsisVertical), onPressed: () => _settings(context, board)),
         ],

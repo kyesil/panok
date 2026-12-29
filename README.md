@@ -41,6 +41,8 @@ pnpm db:demo             # optional sample data
 pnpm dev                 # http://localhost:4321
 ```
 
+`OPERATOR_NAME` and `OPERATOR_EMAIL` are shown on the privacy page (`/privacy`): who runs the server and where to write. If you change what is stored or where it is sent, change `web/src/lib/privacy.ts` too.
+
 Without `RESEND_API_KEY`, emails are written to the server log. Files go to `../data/uploads` by default.
 
 Checks: `pnpm check` and `pnpm test`. The tests need a running database.
@@ -96,9 +98,13 @@ flutter run --dart-define=PANOK_SERVER=http://10.0.2.2:4321   # local server fro
 flutter build appbundle --dart-define-from-file=firebase.json
 ```
 
+The app works without an account: cards stay on the phone. After signing in they move to the account as a workspace of their own, and from then on everything is synced. Changes made without a connection are sent when it returns.
+
 The default server is `https://panok.ewaverim.com`. Press and hold the logo on the sign-in screen to enter another address.
 
 Texts are shared with the web app. After changing `web/src/ui/strings.ts`, run `node scripts/mobile-strings.ts` in `web/`.
+
+`test/server_test.dart` does the same work on the phone and on a running server and compares every answer. It is skipped unless `PANOK_TEST_SERVER` and `PANOK_TEST_TOKEN` (a session token of a person made for this) are set.
 
 **Android signing.** Without `mobile/android/key.properties`, releases are signed with the debug key and stores reject them. Neither this file nor the key store belongs in the repository. Its contents:
 
