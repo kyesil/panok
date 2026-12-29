@@ -34,10 +34,10 @@ class _OrganizationsScreenState extends State<OrganizationsScreen> {
     final all = ws.organizations, found = all.where((item) => fold(item.name).contains(fold(_word))).toList();
     return Scaffold(
       appBar: AppBar(title: Text(t('organizations')), actions: [IconButton(tooltip: t('newOrganization'), icon: const Icon(LucideIcons.plus), onPressed: () => editOrganization(context))]),
-      body: all.isEmpty ? Empty(t('orgEmpty'), hint: t('orgEmptyHint'), action: t('newOrganization'), onAction: () => editOrganization(context)) : ListView(padding: const EdgeInsets.only(bottom: 24), children: [
+      body: all.isEmpty ? Empty(t('orgEmpty'), hint: t('orgEmptyHint'), action: t('newOrganization'), onAction: () => editOrganization(context)) : Reading(child: ListView(padding: const EdgeInsets.only(bottom: 24), children: [
         Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 10), child: TextField(onChanged: (value) => setState(() => _word = value.trim()), decoration: InputDecoration(hintText: t('find'), prefixIcon: const Icon(LucideIcons.search, size: 19)))),
         if (found.isEmpty) Empty(t('errors.not_found').split('.').first) else Panel(child: Lines([for (final item in found) OrganizationRow(item)])),
-      ]),
+      ])),
     );
   });
 }
@@ -54,7 +54,7 @@ class OrganizationScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: Text(item.name), titleSpacing: 0, actions: [IconButton(tooltip: t('edit'), icon: const Icon(LucideIcons.pencil, size: 20), onPressed: () => editOrganization(context, item))]),
       floatingActionButton: FloatingActionButton.extended(onPressed: () => createCard(context, organizationId: id), icon: const Icon(LucideIcons.plus), label: Text(t('addCard')), backgroundColor: context.colors.primary, foregroundColor: context.colors.onPrimary),
-      body: ListView(padding: const EdgeInsets.only(bottom: 96), children: [
+      body: Reading(width: 1080, child: ListView(padding: const EdgeInsets.only(bottom: 96), children: [Halves(main: [
         Panel(child: Lines([
           ListTile(leading: Icon(LucideIcons.building2, size: 20, color: context.shades.muted), title: Text(t('orgKind.${item.kind}'))),
           if (item.phone != null) info(LucideIcons.phone, item.phone!, () => call(item.phone!)),
@@ -70,12 +70,13 @@ class OrganizationScreen extends StatelessWidget {
             if (contact.phone != null) IconButton(onPressed: () => call(contact.phone!), tooltip: '${t('call')}: ${contact.name}', icon: const Icon(LucideIcons.phone, size: 19)),
           ]),
         )])),
+        ], side: [
         Heading(t('openCards')),
         Watch(CardFilter(orgs: {id}, sort: 'due').path(session.base), builder: (context, data, _) {
           final cards = (data['cards'] as List).cast<Json>().map(CardData.new).toList();
           return cards.isEmpty ? Padding(padding: const EdgeInsets.symmetric(horizontal: 18), child: Text(t('noCards'), style: context.type.bodyMedium!.copyWith(color: context.shades.muted))) : Panel(child: Lines([for (final card in cards) CardRow(card)]));
         }),
-      ]),
+      ])])),
     );
   });
 }

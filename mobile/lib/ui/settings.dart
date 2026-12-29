@@ -20,7 +20,7 @@ class SettingsScreen extends StatelessWidget {
     Widget choice(String label, String key, Map<String, String> options) => Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(label), const SizedBox(height: 8), Segments(options: options, value: '${prefs[key] ?? 'system'}', onChanged: (value) => _prefs({key: value == 'system' ? null : value}))]));
     return Scaffold(
       appBar: AppBar(title: Text(t('settings'))),
-      body: ListView(padding: const EdgeInsets.only(bottom: 32), children: [
+      body: Reading(child: ListView(padding: const EdgeInsets.only(bottom: 32), children: [
         Heading(t('profile')),
         Panel(child: Lines([
           ListTile(leading: Avatar(id: session.userId, name: session.account.name, size: 38), title: Text(session.account.name), subtitle: Text(onPhone ? t('onThisPhone') : session.account.email), trailing: const Icon(LucideIcons.pencil, size: 18), onTap: () async {
@@ -54,7 +54,7 @@ class SettingsScreen extends StatelessWidget {
           if (!onPhone) ListTile(leading: const Icon(LucideIcons.logOut, size: 20), title: Text(t('signOut')), onTap: () async { if (await askSignOut(context)) { navigator.currentState!.popUntil((route) => route.isFirst); await accounts.signOut(); } }),
           if (!onPhone) ListTile(leading: Icon(LucideIcons.trash2, size: 20, color: context.colors.error), title: Text(t('deleteAccount')), onTap: () => _delete(context)),
         ])),
-      ]),
+      ])),
     );
   });
 

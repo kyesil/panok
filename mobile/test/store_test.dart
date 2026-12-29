@@ -17,12 +17,14 @@ import 'package:panok/ui/boards.dart';
 import 'package:panok/ui/card.dart';
 import 'package:panok/ui/common.dart';
 import 'package:panok/ui/organizations.dart';
+import 'package:panok/ui/settings.dart';
 import 'package:panok/ui/shell.dart';
+import 'package:panok/ui/text.dart';
 
 /// Draws the store pictures: the app's own screens with an invented team. Skipped unless asked for:
 ///   PANOK_STORE_PICTURES=../store/shots flutter test test/store_test.dart
 final _folder = Platform.environment['PANOK_STORE_PICTURES'];
-const _sizes = {'play': Size(1080, 1920), 'appstore': Size(1206, 2622)};
+const _sizes = {'play': Size(1080, 1920), 'appstore': Size(1206, 2622), 'ipad': Size(2064, 2752)};
 
 class _SampleApi extends Api {
   _SampleApi(this.book) : super(Uri.parse('https://panok.ewaverim.com'));
@@ -145,8 +147,8 @@ class _Poster extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final side = size.width * .06, top = size.height * .05, inner = Size(size.width - side * 2, size.height * (size.height / size.width > 2 ? .815 : .79));
-    // The app is laid out at the width of a usual phone.
-    final scale = inner.width / 392, logical = inner / scale;
+    // The app is laid out at the width of a usual phone, or of a tablet.
+    final scale = inner.width / (size.width > 2000 ? 1000 : 392), logical = inner / scale;
     return RepaintBoundary(key: edge, child: Directionality(textDirection: TextDirection.ltr, child: ColoredBox(color: const Color(0xFF03301E), child: Stack(children: [
       Positioned(left: side, right: side, top: top, height: size.height - inner.height - top, child: Text(text, maxLines: 2, style: TextStyle(fontFamily: 'Mona Sans', fontWeight: FontWeight.w700, fontSize: size.width * .076, height: 1.12, letterSpacing: -size.width * .0016, color: const Color(0xFFF1F6E8)))),
       Positioned(left: side, right: side, bottom: 0, height: inner.height, child: ClipRRect(borderRadius: BorderRadius.vertical(top: Radius.circular(size.width * .05)), child: FittedBox(fit: BoxFit.fill, child: SizedBox.fromSize(size: logical, child: MediaQuery(
@@ -166,7 +168,91 @@ Future<void> _keep(WidgetTester tester, GlobalKey edge, String name) => tester.r
   await (File('$_folder/$name')..createSync(recursive: true)).writeAsBytes(bytes!.buffer.asUint8List());
 });
 
+Future<({Book book, String card, Session now})> _start(WidgetTester tester) async {
+  final folder = Directory.systemTemp.createTempSync('panok');
+  tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/path_provider'), (_) async => folder.path);
+  final (:book, :card) = _sample();
+  final now = accounts.session = Session(Account(server: Uri.parse('https://panok.ewaverim.com'), userId: book.me['id'], name: book.me['name'], email: '', token: 't'), api: _SampleApi(book), onSignedOut: () {});
+  await tester.runAsync(() async { await now.start(); await Future<void>.delayed(const Duration(milliseconds: 200)); });
+  return (book: book, card: card, now: now);
+}
+
+Future<void> _settle(WidgetTester tester) async { for (var i = 0; i < 6; i++) { await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40))); await tester.pump(const Duration(milliseconds: 200)); } }
+
+Widget _app(Session now) => MaterialApp(
+  navigatorKey: navigator, theme: _theme(Brightness.light), locale: Locale(language), supportedLocales: const [Locale('tr'), Locale('en')], localizationsDelegates: GlobalMaterialLocalizations.delegates,
+  home: ListenableBuilder(listenable: now, builder: (_, _) => Shell(key: ValueKey(now))),
+);
+
 void main() {
+  // The same screens on a phone and a tablet, upright and on the side. Anything that does not fit fails the test.
+  testWidgets('every screen fits a phone and a tablet, both ways up', (tester) async {
+    language = 'tr';
+    await tester.runAsync(_fonts);
+    addTearDown(tester.view.reset);
+    final (:book, :card, :now) = await _start(tester);
+    final board = (book.workspace['boards'] as List).first['id'] as String;
+    for (final size in const [Size(360, 740), Size(740, 360), Size(800, 1280), Size(1280, 800), Size(1032, 1376)]) {
+      tester.view..physicalSize = size..devicePixelRatio = 1;
+      tab.value = 0;
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(_app(now));
+      await _settle(tester);
+      expect(find.byType(NavigationRail), size.width >= 600 ? findsOneWidget : findsNothing);
+      for (final at in [1, 2, 3]) { tab.value = at; await _settle(tester); expect(tester.takeException(), isNull, reason: 'tab $at at $size'); }
+      tab.value = 2;
+      await _settle(tester);
+      await tester.tap(find.text(t('calendar')));
+      await _settle(tester);
+      expect(tester.takeException(), isNull, reason: 'calendar at $size');
+      for (final screen in [BoardScreen(board), CardScreen(card), OrganizationScreen((book.workspace['organizations'] as List).first['id']), const OrganizationsScreen(), const SettingsScreen()]) {
+        navigator.currentState!.push(MaterialPageRoute<void>(builder: (_) => screen));
+        await _settle(tester);
+        expect(tester.takeException(), isNull, reason: '$screen at $size');
+        if (screen is BoardScreen) expect(find.byType(BoardCard).hitTestable().evaluate().map((item) => tester.getTopLeft(find.byWidget(item.widget)).dx).toSet().length, size.width >= 1000 ? greaterThan(2) : greaterThan(0));
+        navigator.currentState!.pop();
+        await _settle(tester);
+      }
+    }
+    await tester.pumpWidget(const SizedBox());
+    now.close();
+    accounts.session = null;
+  });
+
+  testWidgets('turning a tablet keeps a half-written comment and the column in view', (tester) async {
+    language = 'tr';
+    addTearDown(tester.view.reset);
+    final (:book, :card, :now) = await _start(tester);
+    tester.view..physicalSize = const Size(800, 1280)..devicePixelRatio = 1;
+    await tester.pumpWidget(_app(now));
+    await _settle(tester);
+    navigator.currentState!.push(MaterialPageRoute<void>(builder: (_) => CardScreen(card)));
+    await _settle(tester);
+    final field = find.descendant(of: find.byType(Composer), matching: find.byType(TextField));
+    await tester.ensureVisible(field);
+    await tester.enterText(field, 'yarım kalan yorum');
+    for (final size in const [Size(1280, 800), Size(800, 1280)]) {
+      tester.view.physicalSize = size;
+      await _settle(tester);
+      expect(find.text('yarım kalan yorum'), findsOneWidget);
+    }
+    navigator.currentState!.pop();
+    await _settle(tester);
+    navigator.currentState!.push(MaterialPageRoute<void>(builder: (_) => BoardScreen((book.workspace['boards'] as List).first['id'])));
+    tester.view.physicalSize = const Size(400, 800);
+    await _settle(tester);
+    PageController pages() => tester.widget<PageView>(find.byType(PageView)).controller!;
+    pages().jumpToPage(2);
+    await _settle(tester);
+    tester.view.physicalSize = const Size(800, 400);
+    await _settle(tester);
+    expect(pages().page, closeTo(2, .01));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    now.close();
+    accounts.session = null;
+  });
+
   for (final (tongue, text) in [('tr', 'Her işin nerede\nkaldığı belli.'), ('en', 'Know where\nevery job stands.')]) {
     testWidgets('store banner: $tongue', (tester) async {
       await tester.runAsync(_fonts);
@@ -193,11 +279,7 @@ void main() {
         tester.view..physicalSize = size..devicePixelRatio = 1;
         addTearDown(tester.view.reset);
         debugDisableShadows = false;
-        final folder = Directory.systemTemp.createTempSync('panok');
-        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/path_provider'), (_) async => folder.path);
-        final (:book, :card) = _sample();
-        final now = accounts.session = Session(Account(server: Uri.parse('https://panok.ewaverim.com'), userId: book.me['id'], name: book.me['name'], email: '', token: 't'), api: _SampleApi(book), onSignedOut: () {});
-        await tester.runAsync(() async { await now.start(); await Future<void>.delayed(const Duration(milliseconds: 200)); });
+        final (:book, :card, :now) = await _start(tester);
         final tr = turkish, board = (book.workspace['boards'] as List).first['id'] as String;
         final shots = <(String, String, Widget, bool, Future<void> Function()?)>[
           ('1-home', tr ? 'Her işin nerede\nkaldığı belli.' : 'Know where\nevery job stands.', const Shell(), false, null),
@@ -212,7 +294,7 @@ void main() {
           // The screen before must be gone: the navigator would be carried over.
           await tester.pumpWidget(const SizedBox());
           await tester.pumpWidget(_Poster(key: ValueKey(name), text: text, size: size, screen: ListenableBuilder(listenable: now, builder: (_, _) => Shell(key: ValueKey(name))), dark: dark, edge: edge));
-          Future<void> settle() async { for (var i = 0; i < 6; i++) { await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40))); await tester.pump(const Duration(milliseconds: 200)); } }
+          Future<void> settle() => _settle(tester);
           await settle();
           // Opened the way a person does, so it has the arrow back.
           if (screen is! Shell) { navigator.currentState!.push(MaterialPageRoute<void>(builder: (_) => screen)); await settle(); }

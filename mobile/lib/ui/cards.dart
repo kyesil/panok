@@ -71,6 +71,7 @@ class _CalendarViewState extends State<CalendarView> {
       }
       final chosen = days[_day] ?? const <CardData>[];
       return RefreshIndicator(onRefresh: item.refresh, child: ListView(padding: const EdgeInsets.only(bottom: 96), children: [
+        Halves(main: [
         Padding(padding: const EdgeInsets.fromLTRB(18, 0, 6, 0), child: Row(children: [
           Expanded(child: Text(monthYear(_month), style: context.type.titleLarge)),
           TextButton(onPressed: () => setState(() { final now = DateTime.now(); _month = DateTime(now.year, now.month); _day = dayOf(now); }), child: Text(t('today'))),
@@ -83,8 +84,10 @@ class _CalendarViewState extends State<CalendarView> {
             for (var week = 0; week < weeks; week++) Row(children: [for (var i = 0; i < 7; i++) Expanded(child: _cell(DateTime(start.year, start.month, start.day + week * 7 + i), days))]),
           ]))),
         ),
+        ], side: [
         Heading(longDay(_day), count: chosen.isEmpty ? null : chosen.length),
         if (chosen.isEmpty) Padding(padding: const EdgeInsets.symmetric(horizontal: 18), child: Text(t('nothingOnDay'), style: context.type.bodyMedium!.copyWith(color: context.shades.muted))) else Panel(child: Lines([for (final card in chosen) CardRow(card)])),
+        ]),
       ]));
     });
   }
@@ -122,14 +125,14 @@ class _SearchScreenState extends State<SearchScreen> {
         autofocus: true, textInputAction: TextInputAction.search, decoration: InputDecoration(hintText: t('search')),
         onChanged: (value) { _wait?.cancel(); _wait = Timer(const Duration(milliseconds: 220), () { if (mounted) setState(() => _query = value.trim()); }); },
       ))),
-      body: _query.isEmpty ? const SizedBox() : ListView(padding: const EdgeInsets.only(bottom: 24), children: [
+      body: _query.isEmpty ? const SizedBox() : Reading(child: ListView(padding: const EdgeInsets.only(bottom: 24), children: [
         if (places.isNotEmpty) ...[Heading(t('organizations')), Panel(child: Lines([for (final item in places) OrganizationRow(item)]))],
         Watch(CardFilter(q: _query, status: 'all').path(session.base, limit: 50), builder: (context, data, _) {
           final cards = (data['cards'] as List).cast<Json>().map(CardData.new).toList();
           if (cards.isEmpty) return places.isEmpty ? Empty(t('noMatch')) : const SizedBox();
           return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [Heading(t('cards'), count: data['total']), Panel(child: Lines([for (final card in cards) CardRow(card)]))]);
         }),
-      ]),
+      ])),
     );
   }
 }

@@ -42,7 +42,7 @@ class _AskScreenState extends State<AskScreen> {
     final ready = ws.ai != null;
     return Scaffold(
       appBar: AppBar(title: Text(t('askPanok')), actions: [if (_turns.isNotEmpty) TextButton(onPressed: _busy ? null : () => setState(_turns.clear), child: Text(t('newChat')))]),
-      body: SafeArea(child: !ready ? Empty(t('aiNeedsSetup'), hint: ws.canManage ? null : t('onlyAdmin'), action: ws.canManage ? t('openWeb') : null, onAction: () => openUrl(session.account.server.resolve('/ui/w/${ws.id}/settings/ai'))) : Column(children: [
+      body: Reading(child: SafeArea(child: !ready ? Empty(t('aiNeedsSetup'), hint: ws.canManage ? null : t('onlyAdmin'), action: ws.canManage ? t('openWeb') : null, onAction: () => openUrl(session.account.server.resolve('/ui/w/${ws.id}/settings/ai'))) : Column(children: [
         Expanded(child: ListView(controller: _scroll, padding: const EdgeInsets.all(16), children: [
           if (_turns.isEmpty) ...[
             Text(t('askIntro'), style: context.type.bodyMedium!.copyWith(color: context.shades.muted)), const SizedBox(height: 14),
@@ -57,7 +57,7 @@ class _AskScreenState extends State<AskScreen> {
           for (final (id, name) in [(null, t('askWhole')), for (final board in ws.boards) (board.id, board.name)]) Padding(padding: const EdgeInsets.only(right: 8), child: ChoiceChip(label: Text(name), selected: _board == id, onSelected: _busy ? null : (_) => setState(() => _board = id), showCheckmark: false, selectedColor: context.hue('sage').ground, side: BorderSide(color: _board == id ? context.colors.primary : context.shades.line), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)))),
         ])),
         Padding(padding: const EdgeInsets.fromLTRB(12, 6, 12, 12), child: TextField(controller: _text, minLines: 1, maxLines: 5, maxLength: 4000, textCapitalization: TextCapitalization.sentences, textInputAction: TextInputAction.send, onSubmitted: _ask, decoration: InputDecoration(hintText: t('askPlaceholder'), counterText: '', suffixIcon: IconButton(onPressed: _busy ? null : () => _ask(_text.text), tooltip: t('send'), icon: const Icon(LucideIcons.sendHorizontal, size: 20))))),
-      ])),
+      ]))),
     );
   }
 }

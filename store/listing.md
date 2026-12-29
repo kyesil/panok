@@ -194,13 +194,13 @@ Collected only when someone signs in. Nothing is shared with third parties for t
 
 | Question | Answer |
 |---|---|
-| Age rating | All "None" / "No"; user-generated content stays inside a private team. Expected 4+ |
+| Age rating | "Messaging and Chat": Yes (team members comment and mention each other). Everything else "None" / "No"; user-generated content stays inside a private team. Result: 4+ |
 | Encryption | Uses only the system's standard HTTPS: exempt |
 | Content rights | No third-party content |
 | Sign-in required for review | No |
 | Tracking | No |
 | Data linked to the person, for app functionality | Name, email address, phone number, physical address, photos, other user content, user ID, device ID |
 | Copyright | 2026 Solid Electron Kontrol Teknolojileri San. Tic. A.Ş. |
-| Devices | iPhone. The screens are not laid out for iPad yet |
-| Pictures | 1206 × 2622 (medium display), used for every iPhone size |
+| Devices | iPhone and iPad. Wide screens show the menu on the left, more board columns and two-column pages |
+| Pictures | iPhone: 1206 × 2622 (medium display), used for every iPhone size. iPad: 2064 × 2752 (13-inch), used for every iPad size |
 | Release | Manual, after approval |

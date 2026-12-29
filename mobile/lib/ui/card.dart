@@ -68,22 +68,25 @@ class _CardScreenState extends State<CardScreen> {
             icon: Icon(card.watcherIds.contains(session.userId) ? LucideIcons.eyeOff : LucideIcons.eye, size: 21), tooltip: t(card.watcherIds.contains(session.userId) ? 'unfollow' : 'follow')),
           IconButton(tooltip: t('more'), icon: const Icon(LucideIcons.ellipsisVertical), onPressed: () => _menu(context, card)),
         ]),
-        body: RefreshIndicator(onRefresh: item.refresh, child: SingleChildScrollView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.only(bottom: 40), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        body: Reading(width: 1080, child: RefreshIndicator(onRefresh: item.refresh, child: SingleChildScrollView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.only(bottom: 40), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (item.error != null) OfflineNote(item.error!),
           if (card.archived) Padding(padding: const EdgeInsets.fromLTRB(16, 0, 8, 8), child: Row(children: [Expanded(child: Text(t('archived'))), TextButton(onPressed: () => patchCard(card, {'archived': false}, {'archivedAt': null}), child: Text(t('restore')))])),
+          Halves(main: [
           _Title(card),
           Padding(padding: const EdgeInsets.fromLTRB(16, 10, 16, 14), child: Row(children: [
             Expanded(child: OutlinedButton.icon(onPressed: () => chooseColumn(context, card), icon: const Icon(LucideIcons.arrowRightLeft, size: 18), label: Text(ws.column(card.columnId)?.name ?? '', maxLines: 1, overflow: TextOverflow.ellipsis))), const SizedBox(width: 10),
             Expanded(child: open ? FilledButton.icon(onPressed: () => toggleDone(card), icon: const Icon(LucideIcons.check, size: 18), label: Text(t('complete'))) : OutlinedButton.icon(onPressed: () => toggleDone(card), icon: const Icon(LucideIcons.rotateCcw, size: 18), label: Text(t('reopen')))),
           ])),
-          _Details(card),
+          if (!isRoomy(context)) _Details(card),
           Heading(t('description')),
           _Description(card),
           Heading(t('subtasks'), count: card.subtasks.isEmpty ? null : card.subtasks.length),
           _Subtasks(card),
           Heading(t('files'), count: card.files.isEmpty ? null : card.files.length, trailing: TextButton.icon(onPressed: () => _attach(context, card), icon: const Icon(LucideIcons.paperclip, size: 18), label: Text(t('addFile')))),
           _files(context, card),
-          Padding(padding: const EdgeInsets.fromLTRB(16, 22, 16, 12), child: Segments(options: {'comments': '${t('comments')}${card.comments.isEmpty ? '' : ' (${card.comments.length})'}', 'history': t('history')}, value: _history ? 'history' : 'comments', onChanged: (value) => setState(() => _history = value == 'history'))),
+          ], side: [
+          if (isRoomy(context)) Padding(padding: const EdgeInsets.only(top: 12), child: _Details(card)),
+          Padding(key: const ValueKey('talk'), padding: const EdgeInsets.fromLTRB(16, 22, 16, 12), child: Segments(options: {'comments': '${t('comments')}${card.comments.isEmpty ? '' : ' (${card.comments.length})'}', 'history': t('history')}, value: _history ? 'history' : 'comments', onChanged: (value) => setState(() => _history = value == 'history'))),
           if (_history) Panel(child: Lines([for (final entry in card.activity) ActivityRow(entry, link: false)]))
           else ...[
             Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Composer(key: _composer, focus: _writing, onSend: (body) async {
@@ -94,7 +97,8 @@ class _CardScreenState extends State<CardScreen> {
             if (_asking != null) ListTile(leading: const Avatar(id: null, name: 'Panok'), title: Text(t('assistantThinking')), trailing: const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))),
             for (final comment in card.comments) _comment(context, card, comment),
           ],
-        ]))),
+          ]),
+        ])))),
       );
     }));
 
@@ -280,13 +284,13 @@ class _DescriptionEditorState extends State<_DescriptionEditor> {
     canPop: _text.text == _start || _theirs != null, onPopInvokedWithResult: (popped, _) { if (!popped && !_busy) _save(); },
     child: Scaffold(
       appBar: AppBar(title: Text(t('description')), actions: [TextButton(onPressed: _busy ? null : _save, child: Text(t(_theirs == null ? 'save' : 'saveMine')))]),
-      body: SafeArea(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      body: Reading(child: SafeArea(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (_theirs != null) Container(color: context.shades.warning.withValues(alpha: .14), padding: const EdgeInsets.fromLTRB(16, 12, 16, 4), constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .34), child: SingleChildScrollView(child: Semantics(liveRegion: true, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(t('descriptionConflict'), style: const TextStyle(fontWeight: FontWeight.w600)), const SizedBox(height: 8), Text(t('theirText'), style: context.type.bodySmall), RichBody(_theirs!.isEmpty ? '–' : _theirs!),
           TextButton(onPressed: () => Navigator.pop(context), child: Text(t('useTheirs'))),
         ])))),
         Expanded(child: TextField(controller: _text, autofocus: true, expands: true, maxLines: null, textAlignVertical: TextAlignVertical.top, textCapitalization: TextCapitalization.sentences, onChanged: (_) => setState(() {}), style: context.type.bodyLarge, decoration: InputDecoration(hintText: t('descriptionHint'), filled: false, border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, contentPadding: const EdgeInsets.all(16)))),
-      ])),
+      ]))),
     ),
   );
 }

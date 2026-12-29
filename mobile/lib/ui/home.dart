@@ -37,13 +37,16 @@ class HomeView extends StatelessWidget {
         final news = ((session.resource('/me/notifications').data?['items'] as List?) ?? const []).cast<Json>().map(NoticeData.new).where((note) => note.unread).take(3).toList();
         return RefreshIndicator(onRefresh: item.refresh, child: ListView(padding: const EdgeInsets.only(bottom: 96), children: [
           if (item.error != null) OfflineNote(item.error!),
+          Halves(main: [
           if (groups.isEmpty) Empty(t(following ? 'followingEmpty' : 'doingEmpty'), hint: t(following ? 'followingEmptyHint' : 'doingEmptyHint')),
           for (final (title, cards, late) in groups) ...[
             Heading(title, count: cards.length, color: late ? context.colors.error : null),
             Panel(child: Lines([for (final card in cards) CardRow(card, key: ValueKey(card.id))])),
           ],
+          ], side: [
           if (news.isNotEmpty) ...[Heading(t('aboutMe'), trailing: TextButton(onPressed: () => tab.value = 3, child: Text(t('all')))), Panel(child: Lines([for (final note in news) NoticeRow(note)]))],
           if (recent.isNotEmpty) ...[Heading(t('recent')), Panel(child: Lines([for (final item in recent) ActivityRow(item)]))],
+          ]),
         ]));
       }))),
     ]);

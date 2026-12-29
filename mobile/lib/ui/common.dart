@@ -84,6 +84,47 @@ Future<T?> sheet<T>(BuildContext context, {required String title, required Widge
   ),
 );
 
+/// From this width on there is room beside the content: a tablet, or a phone on its side.
+bool isWide(BuildContext context) => MediaQuery.sizeOf(context).width >= 600;
+
+/// Room for two columns: a tablet on its side, or a large one upright.
+bool isRoomy(BuildContext context) => MediaQuery.sizeOf(context).width >= 840;
+
+/// Keeps lists and texts readable on a tablet: in the middle, never wider than [width].
+class Reading extends StatelessWidget {
+  const Reading({super.key, this.width = 760, required this.child});
+  final double width;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => Align(alignment: Alignment.topCenter, child: ConstrainedBox(constraints: BoxConstraints(maxWidth: width), child: child));
+}
+
+/// Two parts of a page: below each other, or side by side where there is room.
+/// The same widgets in both, so turning the tablet keeps a half-written comment.
+class Halves extends StatelessWidget {
+  const Halves({super.key, required this.main, required this.side});
+  final List<Widget> main, side;
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, room) {
+    final all = room.maxWidth, first = isRoomy(context) && side.isNotEmpty ? (all * .56).floorToDouble() : all;
+    return Wrap(children: [
+      for (final (width, part) in [(first, main), (first == all ? all : all - first, side)]) SizedBox(width: width, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: part)),
+    ]);
+  });
+}
+
+/// As many equal columns as fit, each at least [min] wide.
+class Tiles extends StatelessWidget {
+  const Tiles({super.key, this.min = 300, this.gap = 10, required this.children});
+  final double min, gap;
+  final List<Widget> children;
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, room) {
+    final count = ((room.maxWidth + gap) / (min + gap)).floor().clamp(1, 4);
+    return Wrap(spacing: gap, runSpacing: gap, children: [for (final child in children) SizedBox(width: ((room.maxWidth - gap * (count - 1)) / count).floorToDouble(), child: child)]);
+  });
+}
+
 Future<void> openUrl(Uri uri) async {
   if (!await launchUrl(uri, mode: LaunchMode.externalApplication).catchError((_) => false)) toast(t('errors.server_error'));
 }

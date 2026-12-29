@@ -19,13 +19,14 @@ class BoardsView extends StatelessWidget {
   Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
     Head(t('boards')),
     Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 96), children: [
-      for (final board in ws.boards) Padding(padding: const EdgeInsets.only(bottom: 10), child: Material(
+      Tiles(children: [for (final board in ws.boards) Material(
         color: context.hue(board.color).ground, borderRadius: BorderRadius.circular(12), clipBehavior: Clip.antiAlias,
         child: InkWell(onTap: () => openBoard(board.id), child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(board.name, style: context.type.titleLarge!.copyWith(color: context.hue(board.color).ink)), const SizedBox(height: 18),
           Text(board.columns.map((column) => column.name).join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis, style: context.type.bodyMedium!.copyWith(color: context.hue(board.color).ink)),
         ]))),
-      )),
+      )]),
+      const SizedBox(height: 10),
       OutlinedButton.icon(onPressed: () => _create(context), icon: const Icon(LucideIcons.plus, size: 19), label: Text(t('newBoard'))),
       if (ws.archivedBoards.isNotEmpty) ...[
         Heading(t('archivedBoards')),
@@ -75,14 +76,14 @@ class _BoardScreenState extends State<BoardScreen> {
       body: Watch((list ? _filter : _filter.copy(sort: 'position')).path(session.base, limit: 1000), builder: (context, data, item) {
         final cards = (data['cards'] as List).cast<Json>().map(CardData.new).toList();
         if (list) {
-          return RefreshIndicator(onRefresh: item.refresh, child: ListView(padding: const EdgeInsets.only(bottom: 32), children: [
+          return Reading(child: RefreshIndicator(onRefresh: item.refresh, child: ListView(padding: const EdgeInsets.only(bottom: 32), children: [
             if (item.error != null) OfflineNote(item.error!),
             if (cards.isEmpty) Empty(t(shown.active > 0 ? 'noMatch' : 'emptyBoard')),
             if (_filter.sort != 'position' && cards.isNotEmpty) ...[const SizedBox(height: 8), Panel(child: Lines([for (final card in cards) CardRow(card, board: false, key: ValueKey(card.id))]))]
             else for (final column in board.columns) if (cards.where((card) => card.columnId == column.id).toList() case final own when own.isNotEmpty) ...[
               Heading(column.name, count: own.length), Panel(child: Lines([for (final card in own) CardRow(card, column: false, key: ValueKey(card.id))])),
             ],
-          ]));
+          ])));
         }
         return Kanban(board: board, cards: cards);
       }),
@@ -99,7 +100,8 @@ class _BoardScreenState extends State<BoardScreen> {
   ]));
 }
 
-/// Columns side by side. Hold a card to pick it up; near an edge the board turns to the next column.
+/// Columns side by side: one and the edge of the next on a phone, as many as fit on a tablet.
+/// Hold a card to pick it up; near an edge the board turns to the next column.
 class Kanban extends StatefulWidget {
   const Kanban({super.key, required this.board, required this.cards});
   final BoardData board;
@@ -109,7 +111,8 @@ class Kanban extends StatefulWidget {
 }
 
 class _KanbanState extends State<Kanban> {
-  final _pages = PageController(viewportFraction: .87);
+  var _pages = PageController(viewportFraction: .87);
+  double _width = 0;
   final _keys = <String, GlobalKey>{};
   final _scrolls = <String, ScrollController>{};
   final _area = GlobalKey();
@@ -121,6 +124,16 @@ class _KanbanState extends State<Kanban> {
 
   @override
   void dispose() { _drift?.cancel(); _pages.dispose(); for (final item in _scrolls.values) item.dispose(); super.dispose(); }
+
+  /// The width of a column follows the screen, also when it is turned.
+  void _fit(double width) {
+    final share = width < 600 ? .87 : 320 / width;
+    _width = width * share;
+    if (share == _pages.viewportFraction) return;
+    final old = _pages;
+    _pages = PageController(viewportFraction: share, initialPage: _page);
+    WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+  }
   List<CardData> _of(String column) => widget.cards.where((card) => card.columnId == column).toList();
 
   void _pick(CardData card) {
@@ -167,7 +180,7 @@ class _KanbanState extends State<Kanban> {
       _drop();
       if (column != null) unawaited(moveCard(details.data, column, before));
     },
-    builder: (context, _, _) => _board(context),
+    builder: (context, _, _) => LayoutBuilder(builder: (context, room) { _fit(room.maxWidth); return _board(context); }),
   );
 
   Widget _board(BuildContext context) => PageView.builder(
@@ -197,7 +210,7 @@ class _KanbanState extends State<Kanban> {
               LongPressDraggable<CardData>(
                 key: ValueKey(card.id), data: card, delay: const Duration(milliseconds: 280), hapticFeedbackOnStart: false, maxSimultaneousDrags: 1,
                 onDragStarted: () => _pick(card), onDragUpdate: (details) => _finger = details.globalPosition, onDragEnd: (_) => _drop(), onDraggableCanceled: (_, _) => _drop(),
-                feedback: Transform.rotate(angle: .025, child: SizedBox(width: MediaQuery.sizeOf(context).width * .87 - 28, child: Material(color: Colors.transparent, elevation: 10, borderRadius: BorderRadius.circular(10), child: Theme(data: Theme.of(context), child: BoardCard(card))))),
+                feedback: Transform.rotate(angle: .025, child: SizedBox(width: _width - 28, child: Material(color: Colors.transparent, elevation: 10, borderRadius: BorderRadius.circular(10), child: Theme(data: Theme.of(context), child: BoardCard(card))))),
                 childWhenDragging: Opacity(opacity: .35, child: BoardCard(card, key: _keys.putIfAbsent(card.id, GlobalKey.new))),
                 child: BoardCard(card, key: _keys.putIfAbsent(card.id, GlobalKey.new)),
               ),

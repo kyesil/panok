@@ -24,17 +24,28 @@ class Shell extends StatelessWidget {
       return Scaffold(body: SafeArea(child: failed == null ? const Bones() : Empty(errorText(failed), action: t('retry'), onAction: () => session.start())));
     }
     final unread = session.unread;
-    NavigationDestination place(IconData icon, String name, {int badge = 0}) => NavigationDestination(icon: Badge(isLabelVisible: badge > 0, label: Text(badge > 99 ? '99+' : '$badge'), backgroundColor: context.colors.error, textColor: context.colors.onError, child: Icon(icon)), label: name);
+    final wide = isWide(context);
+    final places = [(LucideIcons.house, t('home'), 0), (LucideIcons.layoutGrid, t('boards'), 0), (LucideIcons.layers, t('cards'), 0), (LucideIcons.bell, t('inbox'), unread)];
+    Widget mark(IconData icon, int badge) => Badge(isLabelVisible: badge > 0, label: Text(badge > 99 ? '99+' : '$badge'), backgroundColor: context.colors.error, textColor: context.colors.onError, child: Icon(icon));
     return PopScope(
       canPop: at == 0, onPopInvokedWithResult: (popped, _) { if (!popped) tab.value = 0; },
       child: Scaffold(
         // Keyed by workspace: nothing of the previous one may stay on screen.
         // Not const: these draw names and choices of the session, and must follow when it changes.
-        body: SafeArea(bottom: false, child: IndexedStack(key: ValueKey(session.base), index: at, children: [for (final (i, view) in [HomeView(), BoardsView(), CardsView(), InboxView()].indexed) _Kept(shown: at == i, child: view)])),
+        body: SafeArea(bottom: false, child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (wide) DecoratedBox(decoration: BoxDecoration(border: Border(right: BorderSide(color: context.shades.line))), child: NavigationRail(
+            selectedIndex: at, onDestinationSelected: (next) => tab.value = next, labelType: NavigationRailLabelType.all, backgroundColor: context.colors.surface, indicatorColor: Colors.transparent, minWidth: 88,
+            selectedIconTheme: IconThemeData(size: 23, color: context.colors.primary), unselectedIconTheme: IconThemeData(size: 23, color: context.shades.muted),
+            selectedLabelTextStyle: context.type.labelMedium!.copyWith(color: context.colors.primary), unselectedLabelTextStyle: context.type.labelMedium!.copyWith(color: context.shades.muted),
+            destinations: [for (final (icon, name, badge) in places) NavigationRailDestination(icon: mark(icon, badge), label: Text(name), padding: const EdgeInsets.symmetric(vertical: 6))],
+          )),
+          // Keyed: turning the tablet keeps what is open and how far it was scrolled.
+          Expanded(key: const ValueKey('views'), child: Reading(width: 1080, child: IndexedStack(key: ValueKey(session.base), index: at, children: [for (final (i, view) in [HomeView(), BoardsView(), CardsView(), InboxView()].indexed) _Kept(shown: at == i, child: view)]))),
+        ])),
         floatingActionButton: at == 3 ? null : FloatingActionButton(onPressed: () => createCard(context), tooltip: t('addCard'), elevation: 2, backgroundColor: context.colors.primary, foregroundColor: context.colors.onPrimary, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)), child: const Icon(LucideIcons.plus)),
-        bottomNavigationBar: DecoratedBox(decoration: BoxDecoration(border: Border(top: BorderSide(color: context.shades.line))), child: NavigationBar(
+        bottomNavigationBar: wide ? null : DecoratedBox(decoration: BoxDecoration(border: Border(top: BorderSide(color: context.shades.line))), child: NavigationBar(
           selectedIndex: at, onDestinationSelected: (next) => tab.value = next,
-          destinations: [place(LucideIcons.house, t('home')), place(LucideIcons.layoutGrid, t('boards')), place(LucideIcons.layers, t('cards')), place(LucideIcons.bell, t('inbox'), badge: unread)],
+          destinations: [for (final (icon, name, badge) in places) NavigationDestination(icon: mark(icon, badge), label: name)],
         )),
       ),
     );
