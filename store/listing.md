@@ -85,11 +85,10 @@ Hesaplar davetle açılır. Ekibinizin yöneticisi sizi davet eder. Panok açık
 ### Release notes
 
 ```text
-• Olaylar: çalışma alanında olanları tarihe, kişiye, panoya ve türe göre süzün, içinde arayın
-• Gün, hafta, ay ve yıl sonu özetleri
-• Hangi bildirimi nereden alacağınızı siz seçin; art arda yapılanlar tek bildirimde toplanır
-• Durumu karttaki menüden, isterseniz bir yorumla değiştirin
-• Ana sayfada Bitenler, kartlarda bağlantı paylaşma
+• Olaylar'da tarih aralığına dokununca takvim açılır, hızlı aralıklar üstünde
+• Panok'a sor: geçen hafta, geçen ay ne yaptık, önümüzde hangi işler var
+• Kısa bildirimler artık üstte çıkar, yazdığınız yeri kapatmaz
+• Ayarlar'da Hakkında bölümü
 ```
 
 ## English
@@ -156,11 +155,10 @@ Accounts are by invitation from an admin on your team. Panok is open source (GPL
 ### Release notes
 
 ```text
-• Events: filter what happened in the workspace by date, person, board and kind, and search in it
-• Summaries at the end of the day, week, month and year
-• Choose what you hear of and where; changes made in a row come as one notification
-• Change a card's status from its menu, with a comment if you like
-• Finished work on the home page, and links to share a card
+• Activity: the date range opens a calendar at once, with quick ranges above it
+• Ask Panok what was done last week or last month, and what is ahead
+• Short messages now appear at the top and no longer cover what you are typing
+• An About section in Settings
 ```
 
 ## Review notes (App Store, and "App access" on Play)
