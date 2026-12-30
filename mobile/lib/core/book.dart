@@ -173,6 +173,8 @@ class Book {
         }
         columns.remove(column);
 
+      case ('GET', ['events']) when !partial: return _events(query);
+
       case ('POST', ['cards']): return _addCard(input);
       case ('GET', ['cards', final one]):
         final card = _card(one);
@@ -310,6 +312,27 @@ class Book {
   Json _told(Json entry) {
     final card = cards.where((card) => card['id'] == entry['cardId']).firstOrNull;
     return card == null ? entry : {...entry, 'cardTitle': card['title'], 'cardNumber': card['number']};
+  }
+
+  /// Everything that happened on the cards of this phone, sifted as the server does it.
+  Json _events(Map<String, String> query) {
+    List<String> list(String key) => (query[key] ?? '').split(',').where((item) => item.isNotEmpty).toList();
+    final boards = list('boardIds'), people = list('actorIds'), kinds = [for (final kind in list('kinds')) ...?eventKinds[kind]], words = fold((query['q'] ?? '').trim()).split(RegExp(r'\s+')).where((word) => word.isNotEmpty).toList();
+    final from = query['from'] == null ? null : parseDate(query['from']!), to = query['to'] == null ? null : parseDate(query['to']!), before = int.tryParse(query['before'] ?? ''), limit = int.tryParse(query['limit'] ?? '') ?? 50;
+    final found = <Json>[];
+    for (final card in cards) {
+      if (boards.isNotEmpty && !boards.contains(card['boardId'])) continue;
+      final comments = {for (final comment in _list(card['comments'])) comment['id']: comment['body']};
+      for (final entry in _list(card['activity'])) {
+        final when = parseDate(entry['createdAt']), data = entry['data'] as Map;
+        if (people.isNotEmpty && !people.contains(entry['actorId']) || kinds.isNotEmpty && !kinds.contains(entry['type']) || before != null && (entry['id'] as int) >= before) continue;
+        if (from != null && when.isBefore(from) || to != null && !when.isBefore(to)) continue;
+        final text = fold([card['title'], comments[data['commentId']], for (final key in const ['excerpt', 'title', 'name', 'names', 'fromName', 'toName', 'to']) if (key != 'to' || entry['type'] == 'card.renamed') data[key]].nonNulls.join('\n'));
+        if (words.every(text.contains)) found.add(entry);
+      }
+    }
+    found.sort((a, b) => (b['id'] as int) - (a['id'] as int));
+    return {'items': found.take(limit).map(_told).toList(), 'more': found.length > limit};
   }
 
   /// "Is this job finished" follows the kind of the column.
@@ -470,6 +493,7 @@ class Book {
     int newest(String key, Json a, Json b) => _date(b, key)!.compareTo(_date(a, key)!);
     switch (query['sort'] ?? 'activity') {
       case 'activity': found.sort((a, b) => newest('lastActivityAt', a, b));
+      case 'completed': found.sort((a, b) => late(_date(b, 'completedAt'), _date(a, 'completedAt')));
       case 'moved': found.sort((a, b) => newest('lastMovedAt', a, b));
       case 'created': found.sort((a, b) => newest('createdAt', a, b));
       case 'title': found.sort((a, b) => fold(a['title']).compareTo(fold(b['title'])));
@@ -482,9 +506,9 @@ class Book {
     bool followed(Json card) => (card['watcherIds'] as List).contains(_me);
     final quiet = DateTime.now().subtract(const Duration(days: 3));
     List<dynamic> list(Map<String, String> query, [bool Function(Json card)? also]) => _query({'status': 'open', ...query}, also: also)['cards'];
-    final open = _query({'status': 'open', 'sort': 'due', 'limit': '200'});
+    final open = _query({'status': 'open', 'sort': 'due', 'limit': '200'}), done = _query({'status': 'done', 'sort': 'completed', 'limit': '60'});
     return {
-      'open': open['cards'], 'openTotal': open['total'],
+      'open': open['cards'], 'openTotal': open['total'], 'done': done['cards'], 'doneTotal': done['total'],
       'assigned': list({'assigneeIds': _me, 'sort': 'due', 'limit': '200'}), 'overdue': list({'due': 'overdue', 'sort': 'due', 'limit': '20'}, followed),
       'unassigned': list({'assigneeIds': 'none', 'sort': 'created', 'limit': '20'}, followed), 'stale': list({'sort': 'activity', 'limit': '20'}, (card) => followed(card) && _date(card, 'lastActivityAt')!.isBefore(quiet)),
       'following': list({'sort': 'activity', 'limit': '60'}, followed), 'recent': recent.take(30).map(_told).toList(),

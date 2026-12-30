@@ -25,7 +25,7 @@ export function useFilter() {
   return { filter, set, active, clear: () => set({ q: "", who: [], label: [], org: [], due: "", status: "" }) };
 }
 
-function Chip({ icon, name, value, children, onClear }: { icon: IconNode; name: string; value?: string; children: (close: () => void) => ReactNode; onClear?: () => void }) {
+export function Chip({ icon, name, value, children, onClear }: { icon: IconNode; name: string; value?: string; children: (close: () => void) => ReactNode; onClear?: () => void }) {
   const s = useS();
   return (
     <span className={`flex h-8 shrink-0 items-center rounded-field text-sm max-md:h-10 ${value ? "bg-base-100 font-medium shadow-card" : "hover:bg-base-content/[.06]"}`}>
@@ -39,7 +39,7 @@ function Chip({ icon, name, value, children, onClear }: { icon: IconNode; name: 
   );
 }
 
-const several = (names: (string | undefined)[]) => (names.length ? (names.length > 1 ? `${names[0] ?? ""} +${names.length - 1}` : names[0]) : undefined);
+export const several = (names: (string | undefined)[]) => (names.length ? (names.length > 1 ? `${names[0] ?? ""} +${names.length - 1}` : names[0]) : undefined);
 
 export function FilterBar({ sorts, defaultSort, statuses, dates = true, count, total, children }: { dates?: boolean; sorts: string[]; defaultSort: string; statuses?: boolean; count?: number; total?: number; children?: ReactNode }) {
   const s = useS();

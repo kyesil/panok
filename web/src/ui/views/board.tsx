@@ -1,15 +1,14 @@
 import { monitorForElements, dropTargetForElements } from "@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter";
 import { autoScrollForElements } from "@atlaskit/pragmatic-drag-and-drop-auto-scroll/element";
 import { combine } from "@atlaskit/pragmatic-drag-and-drop/utils/combine";
-import { Archive, ArrowDown, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowRightLeft, ArrowUp, ArrowUpToLine, Ban, Check, ChevronDown, CircleDot, Columns3, Ellipsis, LayoutGrid, List, Pencil, Plus, Settings2, Trash2 } from "lucide";
+import { Archive, ArrowDown, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, ArrowUpToLine, Ban, Check, ChevronDown, CircleDot, Columns3, Ellipsis, LayoutGrid, List, Pencil, Plus, Settings2, Trash2 } from "lucide";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import type { Board, Card, Column } from "../api";
 import { errorText, useCardActions, useCards, useMe, useOpenCard, usePath, useS, useSend, useSetPrefs, useWs } from "../data";
 import { Dialog, DialogHead, Empty, Field, Grow, Icon, IconButton, MenuItem, MenuLine, MenuTitle, Popover, Rows, Segmented, Select, Swatches } from "../parts/base";
-import { BoardCard, CardRow, CardRows } from "../parts/card";
+import { BoardCard, CardMenu, CardRow, CardRows } from "../parts/card";
 import { FilterBar, useFilter } from "../parts/filter";
-import { ColumnOptions } from "../parts/pickers";
 import { dropBefore, useSortable } from "../parts/sortable";
 import { toast } from "../parts/toast";
 import { Unsaved } from "../parts/unsaved";
@@ -156,15 +155,10 @@ function Draggable({ card, list, at }: { card: Card; list: Card[]; at: number })
         <button type="button" className="card-open absolute inset-0 rounded-box outline-none" aria-label={card.title} onClick={() => open(card.id)} />
         <div className="pointer-events-none relative [@media(hover:none)]:pr-9 [&_a]:pointer-events-auto [&_button]:pointer-events-auto"><BoardCard card={card} /></div>
         <span className="absolute top-1.5 right-1.5 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:top-0.5 [@media(hover:none)]:right-0.5 [@media(hover:none)]:opacity-100">
-          <Popover align="end" label={s.moveTo} button={(props) => <button type="button" className="btn btn-square btn-xs bg-base-100 text-muted hover:text-base-content [@media(hover:none)]:size-11" aria-label={`${s.move}: ${card.title}`} title={s.move} {...props}><Icon of={ArrowRightLeft} size={14} /></button>}>
-            {(close) => <>
-              {list.length > 1 && <><MenuTitle>{s.reorder}</MenuTitle><div className="grid grid-cols-2 gap-x-1">
-                {([[s.toTop, ArrowUpToLine, list[0]?.id, at > 0], [s.moveUp, ArrowUp, list[at - 1]?.id, at > 0], [s.toBottom, ArrowDownToLine, null, at < list.length - 1], [s.moveDown, ArrowDown, list[at + 2]?.id ?? null, at < list.length - 1]] as const).map(([text, icon, beforeId, can]) =>
-                  <MenuItem key={text} icon={<Icon of={icon} size={16} />} disabled={!can} onClick={() => { close(); void move(card, card.columnId, beforeId ?? null); }}>{text}</MenuItem>)}
-              </div><MenuLine /></>}
-              <ColumnOptions title={s.moveTo} boardId={card.boardId} columnId={card.columnId} onChoose={(columnId) => { close(); void move(card, columnId, null); }} />
-            </>}
-          </Popover>
+          <CardMenu card={card} button="bg-base-100 [@media(hover:none)]:size-11" more={(close) => list.length > 1 && <><MenuLine /><MenuTitle>{s.reorder}</MenuTitle><div className="grid grid-cols-2 gap-x-1">
+            {([[s.toTop, ArrowUpToLine, list[0]?.id, at > 0], [s.moveUp, ArrowUp, list[at - 1]?.id, at > 0], [s.toBottom, ArrowDownToLine, null, at < list.length - 1], [s.moveDown, ArrowDown, list[at + 2]?.id ?? null, at < list.length - 1]] as const).map(([text, icon, beforeId, can]) =>
+              <MenuItem key={text} icon={<Icon of={icon} size={16} />} disabled={!can} onClick={() => { close(); void move(card, card.columnId, beforeId ?? null); }}>{text}</MenuItem>)}
+          </div></>} />
         </span>
       </div>
     </li>

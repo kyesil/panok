@@ -3,6 +3,8 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { localeFor, localeOf } from "../../lib/describe";
+import { PERIODS } from "../../lib/periods";
+import { EVENT_KINDS, type EventKind } from "../../lib/steps";
 import { answerInComment, ask, testConnection } from "../ai/assistant";
 import * as chatgpt from "../ai/chatgpt";
 import { handleMcp } from "../ai/mcp";
@@ -22,6 +24,8 @@ import * as cards from "../services/cards";
 import * as directory from "../services/directory";
 import { recordNow } from "../services/events";
 import * as files from "../services/files";
+import { readServer, saveServer } from "../services/server";
+import * as summaries from "../services/summaries";
 import * as talks from "../services/talks";
 import { importPhoneBook } from "../services/import";
 import { maybeRunReminders, runMaintenance, startScheduler } from "../services/reminders";
@@ -252,16 +256,17 @@ me.post("/faults", async (c) => {
 });
 
 me.get("/notifications", async (c) => {
-  const { before, unread } = query(c, z.object({ before: date.optional(), unread: z.stringbool().optional() }));
+  // An app that does not say it knows summaries is not sent any: they have no card to open.
+  const { before, unread, summaries: known } = query(c, z.object({ before: date.optional(), unread: z.stringbool().optional(), summaries: z.stringbool().optional() }));
   background("reminders", maybeRunReminders);
-  const wanted = sql`(${t.notifications.actorId} is null or ${t.notifications.actorId} not in (select b.blocked_id from user_blocks b where b.user_id = ${uid(c)}))`;
+  const wanted = sql`${t.notifications.listed} and ${t.notifications.createdAt} <= now() and ${known ? sql`true` : sql`${t.notifications.cardId} is not null`} and (${t.notifications.actorId} is null or ${t.notifications.actorId} not in (select b.blocked_id from user_blocks b where b.user_id = ${uid(c)}))`;
   const actor = sql<string | null>`(select name from users a where a.id = ${t.notifications.actorId})`;
   const [items, [count]] = await Promise.all([
     db.select({
       id: t.notifications.id, type: t.notifications.type, data: t.notifications.data, readAt: t.notifications.readAt, createdAt: t.notifications.createdAt,
       workspaceId: t.notifications.workspaceId, boardId: t.notifications.boardId, cardId: t.notifications.cardId,
       actorId: t.notifications.actorId, actor, cardTitle: t.cards.title, cardNumber: t.cards.number, boardName: t.boards.name, workspaceName: t.workspaces.name,
-    }).from(t.notifications).innerJoin(t.cards, eq(t.cards.id, t.notifications.cardId)).innerJoin(t.boards, eq(t.boards.id, t.cards.boardId))
+    }).from(t.notifications).leftJoin(t.cards, eq(t.cards.id, t.notifications.cardId)).leftJoin(t.boards, eq(t.boards.id, t.cards.boardId))
       .innerJoin(t.workspaces, eq(t.workspaces.id, t.notifications.workspaceId))
       // Leaving a workspace also ends access to what was said in it.
       .innerJoin(t.members, and(eq(t.members.workspaceId, t.notifications.workspaceId), eq(t.members.userId, t.notifications.userId)))
@@ -278,6 +283,8 @@ me.post("/notifications/read", async (c) => {
   if (!input.ids && !input.cardId && !input.all) throw new AppError("invalid");
   await db.update(t.notifications).set({ readAt: new Date() }).where(and(
     eq(t.notifications.userId, uid(c)), isNull(t.notifications.readAt),
+    // Whoever has the card before them sees what is about to be told; the other lists hold only what has been.
+    input.cardId ? undefined : and(eq(t.notifications.listed, true), sql`${t.notifications.createdAt} <= now()`),
     input.ids ? sql`${t.notifications.id} in ${input.ids.length ? input.ids : [null]}` : undefined,
     input.cardId ? eq(t.notifications.cardId, input.cardId) : undefined));
   return c.json({ ok: true });
@@ -361,6 +368,8 @@ run.delete("/ai/profiles/:id/signin", async (c) => c.json(await subscription.end
 run.post("/ai/models", async (c) => c.json(await providers.listServerModels(who(c), await body(c, target))));
 run.post("/ai/test", async (c) => c.json(await testConnection(who(c), await body(c, target.extend({ model })))));
 run.post("/ai/scan", async (c) => c.json(await providers.scanLocal(who(c))));
+run.get("/settings", async (c) => c.json(await readServer()));
+run.patch("/settings", async (c) => ok(c, saveServer(who(c), await body(c, z.object({ quietSeconds: z.number().int().min(0).max(600).refine((value) => value === 0 || value >= 5) })))));
 run.get("/faults", async (c) => c.json(await admin.listFaults()));
 run.delete("/faults", (c) => ok(c, admin.clearFaults()));
 run.delete("/faults/:id", (c) => ok(c, admin.clearFaults(c.req.param("id"))));
@@ -390,6 +399,15 @@ w.patch("/", async (c) => ok(c, workspaces.renameWorkspace(cx(c), (await body(c,
 w.delete("/", (c) => ok(c, workspaces.deleteWorkspace(cx(c))));
 w.get("/sync", async (c) => c.json(await workspaces.changesSince(cx(c), query(c, z.object({ since: z.coerce.number().int().min(0) })).since)));
 w.get("/home", async (c) => c.json(await cards.home(cx(c), (await preferences(cx(c).userId)).timeZone)));
+/** Everything that happened, sifted. An address of its own: a server without it says so, where /activity would leave out the filters in silence. */
+w.get("/events", async (c) => {
+  const { limit, kinds, ...filter } = query(c, z.object({
+    q: z.string().max(200).optional(), actorIds: ids.optional(), boardIds: ids.optional(), kinds: z.string().transform((value) => value.split(",").filter(Boolean)).pipe(z.array(z.enum(Object.keys(EVENT_KINDS) as [EventKind, ...EventKind[]]))).optional(),
+    from: z.coerce.date().optional(), to: z.coerce.date().optional(), before: z.coerce.number().int().optional(), limit: z.coerce.number().int().min(1).max(100).default(50),
+  }));
+  const items = await cards.listActivity(cx(c), { ...filter, kinds, limit: limit + 1 });
+  return c.json({ items: items.slice(0, limit), more: items.length > limit });
+});
 w.get("/activity", async (c) => c.json(await cards.listActivity(cx(c), query(c, z.object({ boardId: uuid.optional(), of: z.enum(["mine", "followed"]).optional(), before: z.coerce.number().int().optional(), limit: z.coerce.number().int().min(1).max(200).optional() })))));
 
 w.patch("/members/:id", async (c) => ok(c, workspaces.setMemberRole(cx(c), param(c, "id"), (await body(c, z.object({ role: z.enum(["owner", "admin", "member"]) }))).role)));
@@ -397,6 +415,10 @@ w.delete("/members/:id", (c) => ok(c, workspaces.removeMember(cx(c), param(c, "i
 w.post("/reports", async (c) => ok(c, safety.makeReport(cx(c), await body(c, z.object({
   kind: z.enum(["comment", "file", "person"]), targetId: uuid, reason: z.enum(["rude", "private", "unrelated", "other"]), note: optionalText(1000),
 })))));
+const about = z.union([z.enum(["me", "workspace"]), uuid]);
+w.get("/summary", async (c) => c.json(await summaries.readSummary(cx(c), query(c, z.object({ about, period: z.enum(PERIODS), which: z.enum(["current", "last"]).default("current"), from: date.optional(), to: date.optional(), lang: locale.optional() })))));
+w.get("/summaries", async (c) => c.json(await summaries.listSummaries(cx(c))));
+w.put("/summaries", async (c) => ok(c, summaries.chooseSummary(cx(c), await body(c, z.object({ about, period: z.enum(PERIODS), via: z.enum(["mail", "md"]).nullable() })))));
 w.get("/invites", async (c) => c.json(await workspaces.listInvites(cx(c))));
 w.post("/invites", async (c) => {
   const input = await body(c, z.object({ email, role: z.enum(["owner", "admin", "member"]).default("member") }));

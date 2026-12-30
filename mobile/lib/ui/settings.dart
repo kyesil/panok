@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import '../core/api.dart';
 import '../core/i18n.dart';
 import '../core/models.dart';
-import '../core/push.dart';
 import '../core/theme.dart';
 import 'common.dart';
 import 'home.dart';
@@ -31,19 +30,12 @@ class SettingsScreen extends StatelessWidget {
           }),
           if (onPhone) ListTile(leading: const Icon(LucideIcons.cloudUpload, size: 20), title: Text(t('signInAndSync')), subtitle: Text(t('signInAndSyncHint')), onTap: () { navigator.currentState!.popUntil((route) => route.isFirst); accounts.startAdding(); })
           else ListTile(leading: const Icon(LucideIcons.monitorSmartphone, size: 20), title: Text(t('devices')), subtitle: Text(t('phoneSession')), onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const ProfileScreen(start: ProfileScreen.devices)))),
+          if (!onPhone) ListTile(leading: const Icon(LucideIcons.bell, size: 20), title: Text(t('notifySettings')), onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const ProfileScreen(start: ProfileScreen.notifications)))),
           if (!onPhone) ListTile(leading: const Icon(LucideIcons.server, size: 20), title: Text(t('server')), subtitle: Text(session.account.server.host)),
         ])),
         Heading(t('appearance')),
         Panel(child: Lines([choice(t('theme'), 'theme', {'system': t('system'), 'light': t('light'), 'dark': t('dark')}), choice(t('language'), 'locale', {'system': t('system'), 'tr': 'Türkçe', 'en': 'English'})])),
-        Heading(t('notifySettings')),
-        if (onPhone) Padding(padding: const EdgeInsets.symmetric(horizontal: 9), child: Text(t('remindersHere'), style: context.type.bodyMedium!.copyWith(color: context.shades.muted)))
-        else Panel(child: Lines([
-          SwitchListTile(value: prefs['emailNotifications'] != false, onChanged: (on) => _prefs({'emailNotifications': on}), title: Text(t('emailMe')), subtitle: Text(t('emailMeHint'))),
-          SwitchListTile(
-            value: prefs['pushNotifications'] != false, title: Text(t('pushMe')), subtitle: Push.available && session.pushReady ? null : Text(t('pushOff')),
-            onChanged: (on) async { if (on && Push.available && !await Push.ask()) toast(t('pushBlocked')); await _prefs({'pushNotifications': on}); },
-          ),
-        ])),
+        if (onPhone) ...[Heading(t('notifySettings')), Padding(padding: const EdgeInsets.symmetric(horizontal: 9), child: Text(t('remindersHere'), style: context.type.bodyMedium!.copyWith(color: context.shades.muted)))],
         Heading(ws.name),
         Panel(child: Lines([
           if (ws.canManage) ListTile(leading: const Icon(LucideIcons.pencil, size: 20), title: Text(t('workspaceName')), subtitle: Text(ws.name), onTap: () async { final name = await askText(context, title: t('workspaceName'), start: ws.name); if (name != null && await send('PATCH', '', {'name': name}) != null) await session.resource('/me').refresh(); }),

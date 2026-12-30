@@ -12,6 +12,7 @@ import 'common.dart';
 import 'filter.dart';
 import 'home.dart';
 import 'shell.dart';
+import 'status.dart';
 
 /// Opens on the board left last. Its name leads to the others.
 class BoardsView extends StatefulWidget {
@@ -273,13 +274,13 @@ class BoardCard extends StatelessWidget {
     return Panel(margin: const EdgeInsets.only(bottom: 4), child: InkWell(onTap: () => openCard(card.id), child: Padding(padding: const EdgeInsets.fromLTRB(0, 2, 0, 5), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (card.labelIds.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(6, 4, 0, 0), child: LabelChips(card.labelIds)),
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        DoneRing(card),
+        CardSign(card),
         Expanded(child: Padding(padding: const EdgeInsets.only(top: 7), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(card.title, style: context.type.titleSmall!.copyWith(fontWeight: FontWeight.w500)),
           if (card.excerpt.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text(card.excerpt, maxLines: 2, overflow: TextOverflow.ellipsis, style: context.type.bodySmall)),
           if (whose != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text(whose, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.type.labelMedium)),
         ]))),
-        IconButton(tooltip: '${t('move')}: ${card.title}', constraints: const BoxConstraints(minWidth: 40, minHeight: 34), padding: EdgeInsets.zero, style: IconButton.styleFrom(minimumSize: const Size(40, 34), tapTargetSize: MaterialTapTargetSize.shrinkWrap), icon: Icon(LucideIcons.arrowRightLeft, size: 17, color: context.shades.muted), onPressed: () => chooseColumn(context, card)),
+        IconButton(tooltip: '${t('more')}: ${card.title}', constraints: const BoxConstraints(minWidth: 40, minHeight: 34), padding: EdgeInsets.zero, style: IconButton.styleFrom(minimumSize: const Size(40, 34), tapTargetSize: MaterialTapTargetSize.shrinkWrap), icon: Icon(LucideIcons.ellipsis, size: 19, color: context.shades.muted), onPressed: () => cardMenu(context, card, order: true)),
       ]),
       if (foot) Padding(padding: const EdgeInsets.fromLTRB(6, 3, 6, 0), child: Row(children: [Expanded(child: Wrap(spacing: 5, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [DueChip(card), Counts(card, text: card.excerpt.isEmpty)])), Avatars(card.assigneeIds)])),
     ]))));

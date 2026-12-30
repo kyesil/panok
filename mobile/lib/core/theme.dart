@@ -66,6 +66,8 @@ ThemeData buildTheme(Brightness brightness) {
     iconButtonTheme: IconButtonThemeData(style: IconButton.styleFrom(minimumSize: const Size(44, 44), padding: EdgeInsets.zero, tapTargetSize: MaterialTapTargetSize.shrinkWrap)),
     listTileTheme: const ListTileThemeData(contentPadding: EdgeInsets.symmetric(horizontal: 12), minTileHeight: 44, minVerticalPadding: 5, horizontalTitleGap: 12),
     bottomSheetTheme: BottomSheetThemeData(backgroundColor: surface, modalBackgroundColor: surface, shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16)))),
+    // Not see-through, or the clock above it would be drawn for a dark ground.
+    datePickerTheme: DatePickerThemeData(rangePickerBackgroundColor: surface, rangePickerHeaderBackgroundColor: surface, rangePickerHeaderForegroundColor: scheme.onSurface),
     dialogTheme: DialogThemeData(backgroundColor: surface, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)), titleTextStyle: text.titleLarge, contentTextStyle: text.bodyMedium),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: surface, height: 56, indicatorColor: Colors.transparent, elevation: 0,

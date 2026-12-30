@@ -10,6 +10,9 @@ import 'filter.dart';
 import 'home.dart';
 import 'shell.dart';
 
+/// Set together with the tab, to open the list on something particular.
+final askedFilter = ValueNotifier<CardFilter?>(null);
+
 /// Every card in the workspace, as a list or on a calendar.
 class CardsView extends StatefulWidget {
   const CardsView({super.key});
@@ -21,6 +24,17 @@ class _CardsViewState extends State<CardsView> {
   var _filter = const CardFilter();
   bool _calendar = false;
   int _limit = 100;
+  @override
+  void initState() { super.initState(); askedFilter.addListener(_asked); _asked(); }
+  @override
+  void dispose() { askedFilter.removeListener(_asked); super.dispose(); }
+  void _asked() {
+    final next = askedFilter.value;
+    if (next == null) return;
+    askedFilter.value = null;
+    void set() { _filter = next; _calendar = false; _limit = 100; }
+    mounted && context.findRenderObject() != null ? setState(set) : set();
+  }
   @override
   Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
     Head(t('cards')),

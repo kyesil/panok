@@ -60,8 +60,7 @@ export async function finishUpload(ctx: Ctx, cardId: string | null, id: string) 
     if (!ready) return;
     if (!cardId) return m.touch("workspace");
     const card = found((await m.tx.select().from(t.cards).where(eq(t.cards.id, cardId)))[0]);
-    await m.activity(card, "file.added", { name: file.name });
-    await m.notify(await m.audience(cardId), card, "updated", { activity: "file.added", name: file.name });
+    await m.activity(card, "file.added", { id, name: file.name });
   });
   background("files", () => readFiles(ctx.workspaceId));
 }
@@ -82,7 +81,7 @@ export async function openFile(ctx: Ctx, cardId: Place, id: string, download: bo
 export async function eraseFile(m: Mutation, cardId: Place, id: string) {
   const [file] = await m.tx.delete(t.attachments).where(and(
     eq(t.attachments.workspaceId, m.ctx.workspaceId), at(cardId), eq(t.attachments.id, id))).returning();
-  if (found(file).cardId) await m.activity(found((await m.tx.select().from(t.cards).where(eq(t.cards.id, file.cardId!)))[0]), "file.removed", { name: file.name });
+  if (found(file).cardId) await m.activity(found((await m.tx.select().from(t.cards).where(eq(t.cards.id, file.cardId!)))[0]), "file.removed", { id, name: file.name });
   else m.touch("workspace");
   await discard(m.tx, [file.storageKey]);
 }

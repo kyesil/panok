@@ -14,6 +14,7 @@ import 'files.dart';
 import 'home.dart';
 import 'pickers.dart';
 import 'safety.dart';
+import 'status.dart';
 import 'text.dart';
 
 class CardScreen extends StatefulWidget {
@@ -50,7 +51,7 @@ class _CardScreenState extends State<CardScreen> {
   Widget build(BuildContext context) => ListenableBuilder(listenable: session, builder: (context, _) => Watch(_path,
     waiting: Scaffold(appBar: AppBar(), body: const Bones(rows: 4)),
     builder: (context, data, item) {
-      final card = CardData(data), open = ws.column(card.columnId)?.kind == 'normal';
+      final card = CardData(data), open = ws.column(card.columnId)?.kind == 'normal', next = nextFor(card);
       if (item.error?.status == 404) return Scaffold(appBar: AppBar(), body: Empty(t('errors.not_found')));
       // Read once the server's copy has really been seen, not when it was only asked for.
       if (item.fresh && item.error == null && _seen != card.comments.length) { _seen = card.comments.length; WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) session.markRead(cardId: card.id); }); }
@@ -70,8 +71,8 @@ class _CardScreenState extends State<CardScreen> {
           Halves(main: [
           _Title(card),
           Padding(padding: const EdgeInsets.fromLTRB(8, 5, 8, 7), child: Row(children: [
-            Expanded(child: OutlinedButton.icon(onPressed: () => chooseColumn(context, card), icon: const Icon(LucideIcons.arrowRightLeft, size: 18), label: Text(ws.column(card.columnId)?.name ?? '', maxLines: 1, overflow: TextOverflow.ellipsis))), const SizedBox(width: 5),
-            Expanded(child: open ? FilledButton.icon(onPressed: () => toggleDone(card), icon: const Icon(LucideIcons.check, size: 18), label: Text(t('complete'))) : OutlinedButton.icon(onPressed: () => toggleDone(card), icon: const Icon(LucideIcons.rotateCcw, size: 18), label: Text(t('reopen')))),
+            Expanded(child: OutlinedButton.icon(onPressed: () => askStatus(context, card), icon: const Icon(LucideIcons.arrowRightLeft, size: 18), label: Text(ws.column(card.columnId)?.name ?? '', maxLines: 1, overflow: TextOverflow.ellipsis))), const SizedBox(width: 5),
+            Expanded(child: open ? FilledButton.icon(onPressed: next == null ? null : () => askStatus(context, card, next.id), icon: const Icon(LucideIcons.check, size: 18), label: Text(t('complete'))) : OutlinedButton.icon(onPressed: next == null ? null : () => askStatus(context, card, next.id), icon: const Icon(LucideIcons.rotateCcw, size: 18), label: Text(t('reopen')))),
           ])),
           if (!isRoomy(context)) _Details(card),
           Heading(t('description')),
@@ -146,7 +147,7 @@ class _CardScreenState extends State<CardScreen> {
   }
 
   void _menu(BuildContext context, CardData card) => sheet<void>(context, title: card.number > 0 ? '#${card.number}' : card.title, builder: (inner) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-    if (!onPhone) ListTile(leading: const Icon(LucideIcons.link, size: 20), title: Text(t('copyLink')), onTap: () async { Navigator.pop(inner); await Clipboard.setData(ClipboardData(text: '${session.account.server.resolve('/ui/w/${ws.id}/c/${card.id}')}')); toast(t('copied')); }),
+    if (!onPhone) ListTile(leading: const Icon(LucideIcons.share2, size: 20), title: Text(t('shareLink')), onTap: () { Navigator.pop(inner); if (context.mounted) shareCard(context, card); }),
     if (!card.archived) ListTile(leading: const Icon(LucideIcons.archive, size: 20), title: Text(t('archive')), onTap: () async {
       Navigator.pop(inner);
       if (!await patchCard(card, {'archived': true}, const {})) return;

@@ -16,11 +16,15 @@ import 'package:panok/core/theme.dart';
 import 'package:panok/ui/boards.dart';
 import 'package:panok/ui/card.dart';
 import 'package:panok/ui/common.dart';
+import 'package:panok/ui/events.dart';
+import 'package:panok/ui/home.dart';
 import 'package:panok/ui/inbox.dart';
 import 'package:panok/ui/organizations.dart';
+import 'package:panok/ui/profile.dart';
 import 'package:panok/ui/search.dart';
 import 'package:panok/ui/settings.dart';
 import 'package:panok/ui/shell.dart';
+import 'package:panok/ui/status.dart';
 import 'package:panok/ui/text.dart';
 
 /// Draws the store pictures: the app's own screens with an invented team. Skipped unless asked for:
@@ -34,7 +38,24 @@ class _SampleApi extends Api {
   @override
   bool fromServer(Object? answer) => false;
   @override
-  Future<dynamic> call(String method, String path, {Object? body, Duration timeout = Duration.zero}) async => book.call(method, path, body);
+  Future<dynamic> call(String method, String path, {Object? body, Duration timeout = Duration.zero}) async {
+    final at = Uri.parse(path);
+    // What only a server works out.
+    if (method == 'GET' && at.path.endsWith('/summary')) {
+      final period = at.queryParameters['period'];
+      final cards = [for (final card in book.cards.take(10)) {'text': card['title'], 'note': 'Saha ve ziyaretler · Yapılıyor · Ayşe Yılmaz', 'cardId': card['id']}];
+      return {
+        'title': period == 'week' ? 'Haftalık özet' : 'Günlük özet', 'about': 'Mert Kaya', 'range': '29 Ara 18:00 – 30 Ara 18:00', 'quiet': false, 'markdown': '# Özet', 'file': 'panok-ozet.md',
+        'numbers': [for (final (i, label) in ['Biten', 'Yeni', 'Yorum', 'Açık', 'Geciken'].indexed) {'label': label, 'value': 12 - i}],
+        'lists': [{'key': 'finished', 'title': 'Biten işler', 'total': 10, 'items': cards}, {'key': 'people', 'title': 'Kişiler', 'total': 1, 'items': [{'text': 'Ayşe Yılmaz', 'note': '3 biten · 5 yorum · 14 işlem'}]}],
+      };
+    }
+    if (method == 'PUT' && at.path.endsWith('/summaries')) { wishes..removeWhere((wish) => wish['period'] == (body! as Json)['period'])..addAll([if ((body as Json)['via'] != null) body]); return const {'ok': true}; }
+    if (at.path.endsWith('/summaries')) return [...wishes];
+    final answer = await book.call(method, path, body);
+    return path == '/me' && method == 'GET' ? {...answer as Json, 'server': {'mail': true, 'push': true}} : answer;
+  }
+  final wishes = <Json>[{'about': 'me', 'period': 'week', 'via': 'mail'}];
 }
 
 typedef _Sample = ({String title, int board, int column, List<String> who, List<int> labels, int? org, int? due, int? hour, int hours, String text, List<(String, bool)> subtasks, List<(String, String)> comments});
@@ -210,7 +231,7 @@ void main() {
       await tester.tap(find.text(t('calendar')));
       await _settle(tester);
       expect(tester.takeException(), isNull, reason: 'calendar at $size');
-      for (final screen in [CardScreen(card), const InboxScreen(), const SearchScreen(), OrganizationScreen((book.workspace['organizations'] as List).first['id']), const OrganizationsScreen(), const SettingsScreen()]) {
+      for (final screen in [CardScreen(card), const InboxScreen(), const EventsScreen(), const SearchScreen(), OrganizationScreen((book.workspace['organizations'] as List).first['id']), const OrganizationsScreen(), const SettingsScreen(), const ProfileScreen(start: ProfileScreen.summaries), const ProfileScreen(start: ProfileScreen.notifications)]) {
         navigator.currentState!.push(MaterialPageRoute<void>(builder: (_) => screen));
         await _settle(tester);
         expect(tester.takeException(), isNull, reason: '$screen at $size');
@@ -218,6 +239,176 @@ void main() {
         await _settle(tester);
       }
     }
+    await tester.pumpWidget(const SizedBox());
+    now.close();
+    accounts.session = null;
+  });
+
+  testWidgets('someone chooses what they hear of and which summary comes by itself', (tester) async {
+    language = 'tr';
+    await tester.runAsync(_fonts);
+    addTearDown(tester.view.reset);
+    final (book: _, card: _, :now) = await _start(tester);
+    tester.view..physicalSize = const Size(400, 1600)..devicePixelRatio = 1;
+    await tester.pumpWidget(_app(now));
+    await _settle(tester);
+    navigator.currentState!.push(MaterialPageRoute<void>(builder: (_) => const ProfileScreen(start: ProfileScreen.notifications)));
+    await _settle(tester);
+    // By e-mail only what speaks to someone directly, until they choose otherwise.
+    List<bool?> row(String kind) => [for (final channel in ['channelApp', 'channelPush', 'email']) tester.widget<Checkbox>(find.byWidgetPredicate((item) => item is Checkbox && item.semanticLabel == '${t('notifyKinds.$kind')}: ${t(channel)}')).value];
+    expect([row('assigned'), row('commented')], [[true, true, true], [true, true, false]]);
+    await tester.tap(find.byWidgetPredicate((item) => item is Checkbox && item.semanticLabel == '${t('notifyKinds.commented')}: ${t('email')}'));
+    await _settle(tester);
+    expect([row('commented'), now.prefs['notify.commented.email']], [[true, true, true], true]);
+    await tester.tap(find.text(t('pushMe')));
+    await _settle(tester);
+    expect(row('assigned'), [true, false, true]);
+    navigator.currentState!.pop();
+    await _settle(tester);
+
+    navigator.currentState!.push(MaterialPageRoute<void>(builder: (_) => const ProfileScreen(start: ProfileScreen.summaries)));
+    await _settle(tester);
+    expect(find.text('Günlük özet: Mert Kaya'), findsOneWidget);
+    expect(find.descendant(of: find.widgetWithText(ListTile, t('periodEnds.week')), matching: find.text(t('summaryMail'))), findsOneWidget);
+    await tester.tap(find.text(t('periodEnds.day')));
+    await _settle(tester);
+    await tester.tap(find.text(t('summaryFile')));
+    await _settle(tester);
+    expect(find.descendant(of: find.widgetWithText(ListTile, t('periodEnds.day')), matching: find.text(t('summaryFile'))), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    now.close();
+    accounts.session = null;
+  });
+
+  testWidgets('events beside the bell, searched once typing stops', (tester) async {
+    language = 'tr';
+    await tester.runAsync(_fonts);
+    addTearDown(tester.view.reset);
+    final (book: _, card: _, :now) = await _start(tester);
+    tester.view..physicalSize = const Size(400, 900)..devicePixelRatio = 1;
+    await tester.pumpWidget(_app(now));
+    await _settle(tester);
+    await tester.tap(find.byTooltip(t('events')).first);
+    await _settle(tester);
+    int rows() => find.byType(ActivityRow, skipOffstage: true).evaluate().length;
+    final before = rows();
+    expect(before, greaterThan(3));
+    await tester.enterText(find.byType(TextField).last, 'kapı kodunu');
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(rows(), before);
+    await _settle(tester);
+    expect(rows(), 1);
+    await tester.tap(find.text(t('clearAll')));
+    await _settle(tester);
+    expect(rows(), before);
+    await tester.tap(find.text(t('eventKind')));
+    await _settle(tester);
+    await tester.tap(find.text(t('eventKinds.comment')));
+    await _settle(tester);
+    expect(find.byType(InputChip).evaluate().map((item) => (item.widget as InputChip).selected), contains(true));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    now.close();
+    accounts.session = null;
+  });
+
+  testWidgets('a line keeps its actions behind three dots', (tester) async {
+    language = 'tr';
+    await tester.runAsync(_fonts);
+    addTearDown(tester.view.reset);
+    final (:book, card: _, :now) = await _start(tester);
+    tester.view..physicalSize = const Size(392, 850)..devicePixelRatio = 1;
+    tab.value = cardsTab;
+    await tester.pumpWidget(_app(now));
+    await _settle(tester);
+    CardData named(String title) => CardData(book.cards.firstWhere((card) => card['title'] == title));
+    const called = 'Hakan Bey\'i bilgilendir', bare = 'Kış bakım turu planı';
+    // Nothing to add, nothing below: the line ends with what happened last.
+    expect(find.descendant(of: find.widgetWithText(CardRow, bare), matching: find.byType(Counts)), findsNothing);
+    await tester.tap(find.byTooltip('${t('more')}: $called'));
+    await _settle(tester);
+    // Every column of the board is in it, and nothing to go through first.
+    for (final column in ws.board(named(called).boardId)!.columns) { expect(find.widgetWithText(ListTile, column.name), findsOneWidget, reason: column.name); }
+    expect(find.text(t('changeStatus')), findsNothing);
+    // The link goes to the phone's own share sheet, under the name of the card.
+    final shared = <Object?>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('dev.fluttercommunity.plus/share'), (call) async { shared.add((call.arguments as Map)['text']); return ''; });
+    await tester.tap(find.widgetWithText(ListTile, t('shareLink')));
+    await _settle(tester);
+    expect(shared, ['$called\nhttps://panok.ewaverim.com/ui/w/${book.id}/c/${named(called).id}']);
+    await tester.tap(find.byTooltip('${t('more')}: $called'));
+    await _settle(tester);
+    for (final key in ['call', 'directions', 'archive']) { expect(find.widgetWithText(ListTile, t(key)), findsOneWidget, reason: key); }
+    final watched = named(called).watcherIds.contains(now.userId);
+    await tester.tap(find.text(t(watched ? 'unfollow' : 'follow')));
+    await _settle(tester);
+    expect(named(called).watcherIds.contains(now.userId), !watched);
+    await tester.tap(find.byTooltip('${t('more')}: $called'));
+    await _settle(tester);
+    await tester.tap(find.widgetWithText(ListTile, t('archive')));
+    await _settle(tester);
+    expect(named(called).archived, isTrue);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    now.close();
+    accounts.session = null;
+  });
+
+  testWidgets('a card changes status only after a question, with room for a comment', (tester) async {
+    language = 'tr';
+    await tester.runAsync(_fonts);
+    addTearDown(tester.view.reset);
+    final (:book, card: _, :now) = await _start(tester);
+    tester.view..physicalSize = const Size(392, 850)..devicePixelRatio = 1;
+    tab.value = cardsTab;
+    await tester.pumpWidget(_app(now));
+    await _settle(tester);
+    const title = 'Hakan Bey\'i bilgilendir';
+    CardData card() => CardData(book.cards.firstWhere((card) => card['title'] == title));
+    String? kind() => ws.column(card().columnId)?.kind;
+    Future<void> choose(String name) async {
+      await tester.tap(find.byTooltip('${t('more')}: $title'));
+      await _settle(tester);
+      await tester.tap(find.widgetWithText(ListTile, name));
+      await _settle(tester);
+    }
+    final started = card().columnId, said = card().comments.length;
+    // Looking is not doing: the sign at the start opens the card like the rest of the line.
+    await tester.tap(find.descendant(of: find.widgetWithText(CardRow, title), matching: find.byType(CardSign)));
+    await _settle(tester);
+    expect(find.byType(CardScreen), findsOneWidget);
+    expect(card().columnId, started);
+    navigator.currentState!.pop();
+    await _settle(tester);
+    // Asked, and thought better of: something typed is not thrown away in silence.
+    await choose(ws.board(card().boardId)!.columns.firstWhere((column) => column.kind == 'done').name);
+    expect(kind(), 'normal');
+    await tester.enterText(find.byType(TextField).last, 'Telefonda anlattım');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(OutlinedButton, t('cancel')));
+    await _settle(tester);
+    expect(find.text(t('unsavedTitle')), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, t('unsavedStay')));
+    await _settle(tester);
+    // Done, with the words.
+    await tester.tap(find.widgetWithText(FilledButton, t('complete')));
+    await _settle(tester);
+    expect(kind(), 'done');
+    expect(card().comments.length, said + 1);
+    expect(find.text(t('changeStatus')), findsNothing);
+    expect((book.call('GET', '/w/${book.id}/home')['done'] as List).first['title'], title);
+    // And back, without a word.
+    tab.value = homeTab;
+    await now.savePrefs({'homeTab': 'done'});
+    await now.invalidate((_) => true);
+    await _settle(tester);
+    await choose(ws.column(started)!.name);
+    await tester.tap(find.widgetWithText(FilledButton, t('change')));
+    await _settle(tester);
+    expect(kind(), 'normal');
+    expect(card().comments.length, said + 1);
+    expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     now.close();
     accounts.session = null;

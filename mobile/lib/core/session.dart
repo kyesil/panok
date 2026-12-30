@@ -27,6 +27,9 @@ class Account {
   Json toJson() => {'server': '$server', 'userId': userId, 'name': name, 'email': email, 'token': token};
 }
 
+/// Where the news is. It says that this app knows summaries, which have no card to open; older ones do not and are spared them.
+const noticesPath = '/me/notifications?summaries=true';
+
 /// Something the server knows, by its address. Shows the saved copy first, then the fresh one.
 class Resource extends ChangeNotifier {
   Resource(this._session, this.path, this._persist);
@@ -105,9 +108,10 @@ class Session extends ChangeNotifier {
   Json get prefs => ((me?['user']?['prefs'] as Map?) ?? const {}).cast<String, dynamic>();
   String get userId => account.userId;
   List<Json> get workspaces => ((me?['workspaces'] as List?) ?? const []).cast<Json>();
+  bool get mailReady => me?['server']?['mail'] == true;
   bool get pushReady => me?['server']?['push'] == true;
   int get maxUpload => (me?['server']?['maxUploadBytes'] as int?) ?? 50 << 20;
-  int get unread => resource('/me/notifications').data?['unread'] ?? 0;
+  int get unread => resource(noticesPath).data?['unread'] ?? 0;
   String get base => '/w/$workspaceId';
 
   Workspace? get workspace {
@@ -121,8 +125,8 @@ class Session extends ChangeNotifier {
 
   void _changed(String path) {
     if (_closed) return;
-    if (path == '/me/notifications') _announce();
-    if (path == '/me' || path == '/me/notifications' || path == base) notifyListeners();
+    if (path == noticesPath) _announce();
+    if (path == '/me' || path == noticesPath || path == base) notifyListeners();
   }
 
   /// Opens on the workspace used last, from the saved copy when there is one.
@@ -136,7 +140,7 @@ class Session extends ChangeNotifier {
     }
     workspaceId = workspace ?? me?['user']?['lastWorkspaceId'];
     if (workspaceId != null) unawaited(resource(base).refresh());
-    unawaited(resource('/me/notifications').refresh());
+    unawaited(resource(noticesPath).refresh());
     _afterProfile();
     notifyListeners();
     resume();
@@ -177,7 +181,7 @@ class Session extends ChangeNotifier {
     minute.value = DateTime.now().millisecondsSinceEpoch ~/ 60000;
     // Lateness comes with time, not with a change: ask for the home lists again every five minutes.
     if (_ticks % 43 == 42) unawaited(invalidate((path) => path == '$base/home'));
-    if (_ticks++ % 4 == 0) unawaited(resource('/me/notifications').refresh());
+    if (_ticks++ % 4 == 0) unawaited(resource(noticesPath).refresh());
   }
 
   Future<void> sync() async {
@@ -197,7 +201,7 @@ class Session extends ChangeNotifier {
       final cards = (news['cardIds'] as List).cast<String>();
       await invalidate((path) => path.startsWith('/me/notifications') ||
           (path == '/w/$id' && (everything || news['workspace'] == true)) ||
-          path.startsWith('/w/$id/cards?') || path.startsWith('/w/$id/files') || path == '/w/$id/home' || path.startsWith('/w/$id/activity') || path.startsWith('/w/$id/invites') ||
+          path.startsWith('/w/$id/cards?') || path.startsWith('/w/$id/files') || path == '/w/$id/home' || path.startsWith('/w/$id/activity') || path.startsWith('/w/$id/events') || path.startsWith('/w/$id/invites') ||
           (path.startsWith('/w/$id/cards/') && (everything || cards.any(path.endsWith))));
     } on ApiError catch (error) {
       if (error.status == 401) onSignedOut();
@@ -213,7 +217,7 @@ class Session extends ChangeNotifier {
     for (final item in hit) {
       item.stale = true;
     }
-    await Future.wait(hit.where((item) => item.path == base || item.path == '/me/notifications' || _watchers.containsKey(item)).map((item) => item.refresh()));
+    await Future.wait(hit.where((item) => item.path == base || item.path == noticesPath || _watchers.containsKey(item)).map((item) => item.refresh()));
   }
 
   final _watchers = <Resource, int>{};
@@ -227,7 +231,7 @@ class Session extends ChangeNotifier {
   }
 
   void _announce() {
-    final items = ((resource('/me/notifications').data?['items'] as List?) ?? const []).cast<Json>().map(NoticeData.new).toList();
+    final items = ((resource(noticesPath).data?['items'] as List?) ?? const []).cast<Json>().map(NoticeData.new).toList();
     final newest = items.isEmpty ? DateTime(2000) : items.first.createdAt;
     final since = _seenUntil;
     _seenUntil = since == null || newest.isAfter(since) ? newest : since;
@@ -263,7 +267,7 @@ class Session extends ChangeNotifier {
     final data = item.data;
     if (data is! Map) return const [];
     if (item.path.startsWith('$base/cards?')) return [data['cards'] as List];
-    if (item.path == '$base/home') return [for (final key in ['open', 'assigned', 'overdue', 'unassigned', 'stale', 'following']) if (data[key] case final List list) list];
+    if (item.path == '$base/home') return [for (final key in ['open', 'done', 'assigned', 'overdue', 'unassigned', 'stale', 'following']) if (data[key] case final List list) list];
     return const [];
   }
 
@@ -311,7 +315,7 @@ class Session extends ChangeNotifier {
   String? firstIn(String columnId) => _ordered.expand((list) => list).where((card) => card['columnId'] == columnId).firstOrNull?['id'];
 
   void markRead({List<String>? ids, String? cardId, bool all = false}) {
-    final item = resource('/me/notifications');
+    final item = resource(noticesPath);
     if (item.data == null) return;
     final hit = (item.data['items'] as List).cast<Json>().where((note) => note['readAt'] == null && (all || (ids?.contains(note['id']) ?? false) || (cardId != null && note['cardId'] == cardId))).toList();
     // Older ones are not in the list here, but the server knows them.

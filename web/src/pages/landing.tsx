@@ -17,6 +17,12 @@ const Stores = ({ lang }: { lang: Locale }) => (
   ))}</div>
 );
 
+/** The product film and its upright short version, in public/film. Nothing but the pictures loads before play. */
+const FILMS = [
+  { file: "panok-film", words: "long", time: "2:54", width: 1920, height: 1080 },
+  { file: "panok-reel", words: "short", time: "1:02", width: 720, height: 1280 },
+] as const;
+
 export function Landing({ lang, known }: { lang: Locale; known: boolean }) {
   const w = LANDING[lang];
   const enter = known ? { href: "/ui/", text: w.boards } : { href: "/login", text: w.signIn };
@@ -62,6 +68,19 @@ export function Landing({ lang, known }: { lang: Locale; known: boolean }) {
               </div></div>
             </figure>
           </div>
+        </section>
+
+        <section className="film">
+          <div className="lead"><h2>{w.film.title}</h2><p>{w.film.text}</p></div>
+          <div className="reels">
+            {FILMS.map(({ file, words, time, width, height }) => (
+              <figure key={file}>
+                <video data-film controls playsInline preload="none" poster={`/film/${file}.webp`} width={width} height={height} aria-label={w.film[words]}><source src={`/film/${file}.mp4`} type="video/mp4" /></video>
+                <figcaption>{w.film[words]}, {time}</figcaption>
+              </figure>
+            ))}
+          </div>
+          <p className="note">{w.film.note}</p>
         </section>
 
         <section className="sides">

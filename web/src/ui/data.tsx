@@ -124,6 +124,7 @@ export function useSend() {
       toast({ text: errorText(s, error), tone: "error" });
       void queryClient.invalidateQueries({ queryKey: ["cards", id] });
       void queryClient.invalidateQueries({ queryKey: ["home", id] });
+      void queryClient.invalidateQueries({ queryKey: ["summary", id] });
       void queryClient.invalidateQueries({ queryKey: ["card", id] });
       return undefined;
     }
@@ -181,11 +182,11 @@ export function useMyActivity(of: "mine" | "followed") {
     getNextPageParam: (page) => (page.length === 40 ? page.at(-1)!.id : undefined),
   });
 }
-export const useNotifications = () => useQuery({ queryKey: ["notifications"], queryFn: () => get<{ items: Notification[]; unread: number }>("/me/notifications"), refetchInterval: 30_000 });
+export const useNotifications = () => useQuery({ queryKey: ["notifications"], queryFn: () => get<{ items: Notification[]; unread: number }>("/me/notifications?summaries=true"), refetchInterval: 30_000 });
 /** The inbox itself: every page, and with `unread` exactly what the badge counts. Its key starts like the one above, so both refresh together. */
 export const useInbox = (unread: boolean) => useInfiniteQuery({
   queryKey: ["notifications", unread ? "unread" : "all"], initialPageParam: "",
-  queryFn: ({ pageParam }) => get<{ items: Notification[]; unread: number }>(`/me/notifications?unread=${unread}${pageParam ? `&before=${encodeURIComponent(pageParam)}` : ""}`),
+  queryFn: ({ pageParam }) => get<{ items: Notification[]; unread: number }>(`/me/notifications?summaries=true&unread=${unread}${pageParam ? `&before=${encodeURIComponent(pageParam)}` : ""}`),
   getNextPageParam: (page) => (page.items.length === 50 ? page.items.at(-1)!.createdAt : undefined),
 });
 export function useMarkRead() {
@@ -227,7 +228,7 @@ export function useOpenCard() {
 function editLists(ws: string, edit: (cards: Card[]) => Card[]) {
   queryClient.setQueriesData<CardList>({ queryKey: ["cards", ws] }, (old) => old && { ...old, cards: edit(old.cards) });
   queryClient.setQueriesData<Home>({ queryKey: ["home", ws] }, (old) => old && {
-    ...old, open: edit(old.open), assigned: edit(old.assigned), overdue: edit(old.overdue), unassigned: edit(old.unassigned), stale: edit(old.stale), following: edit(old.following),
+    ...old, open: edit(old.open), done: edit(old.done), assigned: edit(old.assigned), overdue: edit(old.overdue), unassigned: edit(old.unassigned), stale: edit(old.stale), following: edit(old.following),
   });
 }
 
@@ -293,15 +294,17 @@ export function useCardActions() {
     });
   }, [id, column, ctx.ws.boards, send, sync, s]);
 
-  /** The ring on every card: finish it, or bring it back to the last working column. */
-  const toggleDone = useCallback((card: Card) => {
+  /** The column that finishes a card, or for a finished one the last working column. */
+  const nextFor = useCallback((card: Card) => {
     const columns = board(card.boardId)?.columns ?? [];
-    const finished = column(card.columnId)?.kind !== "normal";
-    const target = finished ? columns.filter((item) => item.kind === "normal").at(-1) : columns.find((item) => item.kind === "done");
-    if (!target) return;
-    const first = queryClient.getQueriesData<CardList>({ queryKey: ["cards", id] }).flatMap(([, data]) => data?.cards ?? []).find((item) => item.columnId === target.id);
-    return move(card, target.id, first?.id ?? null);
-  }, [board, column, id, move]);
+    return column(card.columnId)?.kind !== "normal" ? columns.filter((item) => item.kind === "normal").at(-1) : columns.find((item) => item.kind === "done");
+  }, [board, column]);
 
-  return { patch, choose, move, toggleDone };
+  /** Into another column: what is finished goes on top, everything else to the end. */
+  const setColumn = useCallback((card: Card, columnId: string) => {
+    const first = column(columnId)?.kind !== "done" ? null : queryClient.getQueriesData<CardList>({ queryKey: ["cards", id] }).flatMap(([, data]) => data?.cards ?? []).find((item) => item.columnId === columnId);
+    return move(card, columnId, first?.id ?? null);
+  }, [column, id, move]);
+
+  return { patch, choose, move, nextFor, setColumn };
 }

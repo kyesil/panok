@@ -1,3 +1,5 @@
+import { QUIET_SECONDS } from "../../lib/notify";
+import type { Period } from "../../lib/periods";
 import { sql } from "drizzle-orm";
 import {
   bigint, bigserial, boolean, customType, doublePrecision, foreignKey, index, integer, jsonb,
@@ -264,6 +266,8 @@ export const activities = pgTable("activities", {
   via: text("via").notNull().default("web"),
   type: text("type").notNull(),
   data: jsonb("data").$type<Record<string, unknown>>().notNull().default({}),
+  /** Until then the same person's next change to the card goes into this line, and nobody is notified. Null: told at once. */
+  closesAt: at("closes_at"),
   createdAt: createdAt(),
 }, (t) => [cardRef(t, "activities_card"), index("activities_card_idx").on(t.cardId, t.id), index("activities_workspace_idx").on(t.workspaceId, t.id), index("activities_actor_idx").on(t.workspaceId, t.actorId, t.id)]);
 
@@ -283,11 +287,16 @@ export const notifications = pgTable("notifications", {
   id: id(),
   userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
-  boardId: uuid("board_id").notNull(),
-  cardId: uuid("card_id").notNull(),
+  /** Null, like the card, for a summary: it is about a day or a year, not about a card. */
+  boardId: uuid("board_id"),
+  cardId: uuid("card_id"),
+  /** The line of history it tells about. One notification per line and person. */
+  activityId: bigint("activity_id", { mode: "number" }).references(() => activities.id, { onDelete: "cascade" }),
   actorId: uuid("actor_id").references(() => users.id, { onDelete: "set null" }),
   type: text("type").notNull(),
   data: jsonb("data").$type<Record<string, unknown>>().notNull().default({}),
+  /** False: only by phone or e-mail, not in the inbox. */
+  listed: boolean("listed").notNull().default(true),
   /** Same event, same person: one row, however often it is retried. */
   dedupeKey: text("dedupe_key"),
   readAt: at("read_at"),
@@ -295,12 +304,42 @@ export const notifications = pgTable("notifications", {
   push: text("push_state").$type<Delivery>().notNull().default("none"),
   attempts: integer("attempts").notNull().default(0),
   leasedUntil: at("leased_until"),
+  /** When it is told. In the future while the line of history is still open: until then nobody sees it. */
   createdAt: createdAt(),
 }, (t) => [
   cardRef(t, "notifications_card"),
+  uniqueIndex("notifications_line").on(t.activityId, t.userId),
   index("notifications_user").on(t.userId, t.createdAt),
   uniqueIndex("notifications_dedupe").on(t.userId, t.dedupeKey),
   index("notifications_outbox").on(t.createdAt).where(sql`${t.email} in ('pending','sending') or ${t.push} in ('pending','sending')`),
+]);
+
+/** One row: what an administrator set for the whole server, apart from the assistant. */
+export const serverSettings = pgTable("server_settings", {
+  id: integer("id").primaryKey().default(1),
+  /** 0: every change is a line and a notification of its own. */
+  quietSeconds: integer("quiet_seconds").notNull().default(QUIET_SECONDS),
+  updatedAt: at("updated_at").notNull().defaultNow(),
+});
+
+/** A summary someone wants at the end of every day, week, month or year. */
+export const summaries = pgTable("summaries", {
+  id: id(),
+  userId: uuid("user_id").notNull(),
+  workspaceId: uuid("workspace_id").notNull(),
+  /** "me", "workspace" or the id of a board. */
+  about: text("about").notNull(),
+  boardId: uuid("board_id").references(() => boards.id, { onDelete: "cascade" }),
+  period: text("period").$type<Period>().notNull(),
+  /** By e-mail, or kept ready as a file. */
+  via: text("via").$type<"mail" | "md">().notNull(),
+  /** The end of the last period that was dealt with. */
+  coveredTo: at("covered_to").notNull().defaultNow(),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex("summaries_one").on(t.userId, t.workspaceId, t.about, t.period),
+  // Leaving the workspace ends them.
+  foreignKey({ columns: [t.workspaceId, t.userId], foreignColumns: [members.workspaceId, members.userId], name: "summaries_member" }).onDelete("cascade"),
 ]);
 
 export const devices = pgTable("devices", {

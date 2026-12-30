@@ -124,6 +124,22 @@ it("names the card inside the sentence", () => {
   expect(line("en", "card.assigned", { names: ["Ali"] })).toBe("Admin assigned Ali to X");
 });
 
+it("lists what is finished at home, the latest first, and says a comment once", async () => {
+  const ayse = await person("Ayse");
+  const { columns } = await board(ayse);
+  const done = columns.find((column: { kind: string }) => column.kind === "done")!;
+  const made = [];
+  for (const title of ["Önce biten", "Sonra biten", "Açık"]) made.push((await ayse.at("POST", "/cards", { columnId: columns[0].id, title })).data.id as string);
+  for (const id of made.slice(0, 2)) expect((await ayse.at("POST", `/cards/${id}/move`, { columnId: done.id, beforeId: null })).status).toBe(200);
+  const { data: home } = await ayse.at("GET", "/home");
+  expect(home.done.map((card: { title: string }) => card.title)).toEqual(["Sonra biten", "Önce biten"]);
+  expect(home).toMatchObject({ doneTotal: 2, openTotal: 1, open: [{ id: made[2] }] });
+  // The words sent along with a new status keep their id, so a second try adds nothing.
+  const note = { id: crypto.randomUUID(), body: "Teslim edildi" };
+  for (let i = 0; i < 2; i++) expect((await ayse.at("POST", `/cards/${made[0]}/comments`, note)).status).toBe(201);
+  expect((await ayse.at("GET", `/cards/${made[0]}`)).data.comments).toHaveLength(1);
+});
+
 it("keeps contacts without an institution, and says on a card's face what it is about", async () => {
   const [ayse, veli] = [await person("Ayse"), await person("Veli")];
   const { columns } = await board(ayse);

@@ -1,11 +1,13 @@
-import { AlignLeft, ArrowRightLeft, CalendarClock, Check, ListChecks, MapPin, MessageSquare, Paperclip, Phone } from "lucide";
-import { memo } from "react";
-import { describeActivity } from "../../lib/describe";
+import { AlignLeft, Archive, ArchiveRestore, CalendarClock, Check, Clock, ClockAlert, Ellipsis, Eye, EyeOff, Hourglass, Link as LinkIcon, ListChecks, MapPin, MessageSquare, MessageSquareText, Paperclip, Phone, Share2, type IconNode } from "lucide";
+import { memo, type ReactNode } from "react";
+import { stepsOf } from "../../lib/steps";
+import { describeLine } from "../../lib/describe";
 import type { Card, Organization } from "../api";
-import { useCardActions, useLocale, useOpenCard, useS, useWs } from "../data";
-import { Avatars, Icon, Popover } from "./base";
-import { ago, dueText, isLate } from "./dates";
-import { ColumnOptions } from "./pickers";
+import { askStatus } from "../card/status";
+import { useCardActions, useLocale, useMe, useOpenCard, useS, useWs } from "../data";
+import { Avatars, Icon, IconButton, MenuItem, MenuLine, MenuTitle, Popover } from "./base";
+import { ago, dayDistance, dueText, isLate } from "./dates";
+import { toast } from "./toast";
 
 export function LabelChips({ ids, max = 9 }: { ids: string[]; max?: number }) {
   const { ws } = useWs();
@@ -48,21 +50,52 @@ export function LastState({ card }: { card: Card }) {
   const last = card.lastActivity;
   if (!last) return null;
   const who = last.actor?.split(" ")[0] ?? "Panok";
-  return <span className="truncate">{who} {last.type === "comment.added" ? "“" : ""}{describeActivity(locale, last.type, last.data)}{last.type === "comment.added" ? "”" : ""} · <time dateTime={card.lastActivityAt}>{ago(locale, card.lastActivityAt)}</time></span>;
+  return <span className="truncate">{who} {describeLine(locale, last.type, last.data)} · <time dateTime={card.lastActivityAt}>{ago(locale, card.lastActivityAt)}</time></span>;
 }
 
-export function DoneRing({ card, className = "" }: { card: Card; className?: string }) {
+const QUIET_DAYS = 3;
+/** What a card asks of whoever looks: late, waiting, answered. One sign, the most pressing. */
+function useSign(card: Card): { of: IconNode; text: string; tone: string } | null {
   const s = useS();
+  const { user } = useMe();
   const { column } = useWs();
-  const { toggleDone } = useCardActions();
   const kind = column(card.columnId)?.kind;
-  const finished = kind !== "normal";
+  if (card.archivedAt) return { of: Archive, text: s.archived, tone: "text-muted" };
+  if (kind !== "normal") return null; // The disc says so already.
+  if (isLate(card)) return { of: ClockAlert, text: s.overdue, tone: "text-error" };
+  if (card.dueAt && dayDistance(card.dueAt) === 0) return { of: Clock, text: s.today, tone: "text-warning" };
+  if (Date.now() - Date.parse(card.lastActivityAt) > QUIET_DAYS * 86_400_000) return { of: Hourglass, text: s.stale, tone: "text-muted" };
+  if (card.lastActivity && card.lastActivity.actorId !== user.id && stepsOf(card.lastActivity.type, card.lastActivity.data).some((step) => step.type === "comment.added")) return { of: MessageSquareText, text: s.newComment, tone: "text-primary" };
+  return null;
+}
+
+/** How far along its board a column is: dashed where it starts, fuller with every step, ticked at the end. */
+export function StageDisc({ card }: { card: Pick<Card, "boardId" | "columnId"> }) {
+  const { board, column } = useWs();
+  const here = board(card.boardId);
+  const now = column(card.columnId);
+  const working = here?.columns.filter((item) => item.kind === "normal") ?? [];
+  const part = Math.max(0, working.findIndex((item) => item.id === card.columnId)) / Math.max(1, working.length);
   return (
-    <button type="button" aria-label={`${finished ? s.reopen : s.complete}: ${card.title}`} title={finished ? s.reopen : s.complete} aria-pressed={kind === "done"}
-      onClick={(event) => { event.stopPropagation(); void toggleDone(card); }}
-      className={`ring-button relative grid size-5 shrink-0 place-items-center rounded-full border-[1.5px] before:absolute before:-inset-3 ${kind === "done" ? "border-success bg-success text-success-content" : kind === "cancelled" ? "border-muted text-muted" : "border-muted text-success hover:border-success hover:bg-success/15"} ${className}`}>
-      <Icon of={Check} size={13} className={kind === "done" ? "" : "ring-check"} />
-    </button>
+    <span data-hue={here?.color} className={now?.kind === "done" ? "text-success" : now?.kind === "cancelled" ? "text-muted" : ""}>
+      <svg viewBox="0 0 20 20" width={20} height={20} fill="none" stroke={now?.kind === "normal" ? "var(--tint-ink)" : "currentColor"} strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <circle cx={10} cy={10} r={8} strokeDasharray={now?.kind === "normal" && !part ? "2.2 4.08" : undefined} fill={now?.kind === "done" ? "currentColor" : undefined} />
+        {now?.kind === "done" ? <path d="m6.5 10.3 2.4 2.3 4.6-4.9" stroke="var(--color-base-100)" /> : now?.kind === "cancelled" ? <path d="m7.3 7.3 5.4 5.4m0-5.4-5.4 5.4" />
+          : part > 0 && <circle cx={10} cy={10} r={2.5} strokeWidth={5} strokeLinecap="butt" pathLength={1} strokeDasharray={`${part} 1`} transform="rotate(-90 10 10)" />}
+      </svg>
+    </span>
+  );
+}
+
+/** At the start of every card, to look at and not to press: how far it is, and below that what it asks for. */
+export function CardSign({ card }: { card: Card }) {
+  const sign = useSign(card);
+  const stage = useWs().column(card.columnId)?.name;
+  return (
+    <span className="flex w-6 shrink-0 flex-col items-center gap-1 pt-0.5">
+      <span title={stage}><StageDisc card={card} /><span className="sr-only">{stage}</span></span>
+      {sign && <span title={sign.text} className={sign.tone}><Icon of={sign.of} size={16} /><span className="sr-only">{sign.text}</span></span>}
+    </span>
   );
 }
 
@@ -76,20 +109,61 @@ function useReach(card: Card) {
   return { organization, contact, phone: contact?.phone || organization?.phone || null, place: organization && (organization.address || organization.lat != null) ? organization : null };
 }
 
-/** One tap from the list: call, go there, move on. */
-export function QuickActions({ card }: { card: Card }) {
+/** One tap from a wide line: call, go there. */
+function QuickActions({ card }: { card: Card }) {
   const s = useS();
-  const { move } = useCardActions();
   const { phone, place, contact, organization } = useReach(card);
   const button = "btn btn-ghost btn-square btn-sm max-md:btn-md text-muted hover:text-base-content";
+  return <>
+    {phone && <a className={button} href={`tel:${phone.replace(/[^\d+]/g, "")}`} aria-label={`${s.call}: ${contact?.name ?? organization?.name}`} title={`${s.call}: ${contact?.name ?? organization?.name} ${phone}`}><Icon of={Phone} /></a>}
+    {place && <a className={button} href={mapsLink(place)} target="_blank" rel="noreferrer" aria-label={`${s.directions}: ${place.name}`} title={s.directions}><Icon of={MapPin} /></a>}
+  </>;
+}
+
+/** The way to a card for someone else: the system's own share sheet on a touch screen, the clipboard elsewhere. */
+export function ShareItem({ card, close }: { card: Pick<Card, "id" | "title">; close: () => void }) {
+  const s = useS();
+  const { ws } = useWs();
+  const sheet = !!navigator.share && matchMedia("(pointer: coarse)").matches;
+  const share = async () => {
+    close();
+    const url = `${location.origin}/ui/w/${ws.id}/c/${card.id}`;
+    if (sheet) try { return await navigator.share({ title: card.title, url }); } catch (error) { if ((error as Error).name === "AbortError") return; }
+    await navigator.clipboard.writeText(url);
+    toast({ text: s.copied });
+  };
+  return <MenuItem icon={<Icon of={sheet ? Share2 : LinkIcon} />} onClick={() => void share()}>{sheet ? s.shareLink : s.copyLink}</MenuItem>;
+}
+
+/** Everything that can be done to a card without opening it, behind three dots in its corner. `more` comes last: a board adds the order of its cards. */
+export function CardMenu({ card, button, more }: { card: Card; button?: string; more?: (close: () => void) => ReactNode }) {
+  const s = useS();
+  const { user } = useMe();
+  const { board } = useWs();
+  const { patch } = useCardActions();
+  const { phone, place, contact, organization } = useReach(card);
+  const watching = card.watcherIds.includes(user.id);
+  const link = "flex min-h-9 w-full items-center gap-2.5 rounded-field px-2.5 py-1.5 hover:bg-base-200 focus-visible:-outline-offset-2 max-md:min-h-11";
   return (
-    <span className="flex shrink-0 justify-end md:min-w-24" onClick={(event) => event.stopPropagation()}>
-      {phone && <a className={button} href={`tel:${phone.replace(/[^\d+]/g, "")}`} aria-label={`${s.call}: ${contact?.name ?? organization?.name}`} title={`${s.call}: ${contact?.name ?? organization?.name} ${phone}`}><Icon of={Phone} /></a>}
-      {place && <a className={button} href={mapsLink(place)} target="_blank" rel="noreferrer" aria-label={`${s.directions}: ${place.name}`} title={s.directions}><Icon of={MapPin} /></a>}
-      <Popover align="end" label={s.moveTo} button={(props) => <button type="button" className={button} aria-label={`${s.move}: ${card.title}`} title={s.move} {...props}><Icon of={ArrowRightLeft} /></button>}>
-        {(close) => <ColumnOptions title={s.moveTo} boardId={card.boardId} columnId={card.columnId} onChoose={(columnId) => { close(); void move(card, columnId, null); }} />}
-      </Popover>
-    </span>
+    <Popover align="end" width={more ? 300 : 264} label={`${s.more}: ${card.title}`} button={(props) => <IconButton of={Ellipsis} label={`${s.more}: ${card.title}`} className={button} {...props} />}>
+      {(close) => <>
+        {!card.archivedAt && <>
+          <MenuTitle>{s.status}</MenuTitle>
+          {board(card.boardId)?.columns.map((item) => {
+            const here = item.id === card.columnId;
+            return <MenuItem key={item.id} active={here} icon={<StageDisc card={{ boardId: card.boardId, columnId: item.id }} />} hint={here && <Icon of={Check} size={16} />} onClick={() => { close(); if (!here) askStatus(card, item.id); }}>{item.name}</MenuItem>;
+          })}
+          <MenuLine /></>}
+        {phone && <a className={link} href={`tel:${phone.replace(/[^\d+]/g, "")}`} onClick={close}><Icon of={Phone} /><span className="min-w-0 truncate">{s.call}: {contact?.phone ? contact.name : organization?.name}</span></a>}
+        {place && <a className={link} href={mapsLink(place)} target="_blank" rel="noreferrer" onClick={close}><Icon of={MapPin} /><span className="min-w-0 truncate">{s.directions}: {place.name}</span></a>}
+        <ShareItem card={card} close={close} />
+        <MenuItem icon={<Icon of={watching ? EyeOff : Eye} />} onClick={() => { close(); void patch(card.id, { watching: !watching }, { watcherIds: watching ? card.watcherIds.filter((id) => id !== user.id) : [...card.watcherIds, user.id] }); }}>{watching ? s.unfollow : s.follow}</MenuItem>
+        {card.archivedAt
+          ? <MenuItem icon={<Icon of={ArchiveRestore} />} onClick={() => { close(); void patch(card.id, { archived: false }); }}>{s.restore}</MenuItem>
+          : <MenuItem icon={<Icon of={Archive} />} onClick={async () => { close(); if (await patch(card.id, { archived: true })) toast({ text: s.archivedToast, action: { label: s.undo, run: () => patch(card.id, { archived: false }) } }); }}>{s.archive}</MenuItem>}
+        {more?.(close)}
+      </>}
+    </Popover>
   );
 }
 
@@ -113,14 +187,14 @@ function Counts({ card, text = true }: { card: Card; /** The sign for a descript
 
 /** A card as it lies on a board. */
 export const BoardCard = memo(function BoardCard({ card }: { card: Card }) {
-  const { ws } = useWs();
-  const people = ws.members.filter((member) => card.assigneeIds.includes(member.id));
+  const { member } = useWs();
+  const people = card.assigneeIds.map((id) => member(id)).filter((person) => !!person);
   const foot = card.dueAt || card.subtasksTotal || card.commentCount || card.fileCount || people.length;
   return (
     <>
       {card.labelIds.length > 0 && <div className="mb-1.5"><LabelChips ids={card.labelIds} /></div>}
       <div className="flex gap-2">
-        <DoneRing card={card} className="mt-px" />
+        <CardSign card={card} />
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium break-words">{card.title}</p>
           {card.excerpt && <p className="mt-0.5 line-clamp-2 text-[.8125rem] leading-[1.125rem] break-words text-muted">{card.excerpt}</p>}
@@ -134,28 +208,29 @@ export const BoardCard = memo(function BoardCard({ card }: { card: Card }) {
 
 /** A card as a line: used by the home queue, the card list and the board's list view. */
 export function CardRow({ card, chip = true, state = true, board = true }: { card: Card; chip?: boolean; state?: boolean; board?: boolean }) {
-  const { ws } = useWs();
+  const { member } = useWs();
   const { open } = useOpenCard();
-  const people = ws.members.filter((member) => card.assigneeIds.includes(member.id));
+  const people = card.assigneeIds.map((id) => member(id)).filter((person) => !!person);
+  const foot = card.dueAt || (card.hasDescription && !state) || card.subtasksTotal || card.commentCount || card.fileCount;
   const names = people.length > 1 ? `${people[0].name.split(" ")[0]} +${people.length - 1}` : people[0]?.name.split(" ")[0];
   return (
-    <li className="group relative flex items-center gap-3 px-3 py-2.5 transition-colors duration-150 hover:bg-base-200/70 has-[.row-open:focus-visible]:bg-base-200 @max-3xl:flex-wrap @max-3xl:items-start @max-3xl:gap-x-2.5 @max-3xl:gap-y-0 @max-3xl:pb-1">
-      <DoneRing card={card} className="z-[1] @max-3xl:mt-0.5" />
-      <div className="min-w-0 flex-1 @max-3xl:basis-[calc(100%-2rem)]">
-        <button type="button" className="row-open line-clamp-2 text-left font-medium before:absolute before:inset-0" onClick={() => open(card.id)}>{card.title}</button>
+    <li className="group relative flex items-center gap-3 px-3 py-2.5 transition-colors duration-150 hover:bg-base-200/70 has-[.row-open:focus-visible]:bg-base-200 @max-3xl:flex-wrap @max-3xl:items-start @max-3xl:gap-x-2.5 @max-3xl:gap-y-1">
+      <CardSign card={card} />
+      <div className="min-w-0 flex-1 @max-3xl:basis-[calc(100%-2.5rem)]">
+        <button type="button" className="row-open line-clamp-2 text-left @max-3xl:mr-9 font-medium before:absolute before:inset-0" onClick={() => open(card.id)}>{card.title}</button>
         <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted">
           {chip && <ColumnChip card={card} withBoard={board} />}
           <For card={card} className="max-w-72" />
           {card.labelIds.length > 0 && <span className="max-lg:hidden"><LabelChips ids={card.labelIds} max={3} /></span>}
           {names && <span className="truncate font-medium text-base-content @3xl:hidden">{names}</span>}
         </div>
-        {state && <p className="mt-1 flex min-w-0 text-[.8125rem] text-muted"><LastState card={card} /></p>}
+        {state && <p className="mt-1 flex min-w-0 items-center gap-2 text-[.8125rem] text-muted"><LastState card={card} />{card.hasDescription && <Icon of={AlignLeft} size={14} className="shrink-0 @3xl:hidden" />}</p>}
       </div>
       <span className="@max-3xl:hidden"><Counts card={card} /></span>
       <span className="w-28 text-right @max-3xl:hidden"><DueChip card={card} /></span>
       <span className="flex w-28 items-center gap-1.5 text-[.8125rem] @max-3xl:hidden">{people[0] && <><Avatars people={people.slice(0, 1)} /><span className="truncate" title={people.map((person) => person.name).join(", ")}>{names}</span></>}</span>
-      <span className="flex min-w-0 flex-1 items-center gap-2.5 self-center pl-7.5 @3xl:hidden"><DueChip card={card} /><Counts card={card} /></span>
-      <span className="relative z-[1] @max-3xl:-mr-2"><QuickActions card={card} /></span>
+      {!!foot && <span className="flex min-w-0 basis-full items-center gap-2.5 pl-8.5 @3xl:hidden"><DueChip card={card} /><Counts card={card} text={!state} /></span>}
+      <span className="z-[1] flex items-center justify-end @max-3xl:absolute @max-3xl:top-1 @max-3xl:right-1 @3xl:min-w-24"><span className="contents @max-3xl:hidden"><QuickActions card={card} /></span><CardMenu card={card} /></span>
     </li>
   );
 }

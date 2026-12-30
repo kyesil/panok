@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import app from "../src/server/app";
 import { createSession } from "../src/server/services/auth";
@@ -23,6 +24,13 @@ describe("pages", () => {
     expect((await open("/?lang=tr", { cookie })).text).toContain('<html lang="tr"');
     for (const path of ["/", "/?lang=xx"]) expect((await open(path)).headers.get("set-cookie")).toBeNull();
     expect((await open("/", { cookie: "panok_lang=xx" })).text).toContain('<html lang="tr"');
+  });
+
+  it("shows both films, with files that exist", async () => {
+    const { text } = await open("/");
+    const files = [...text.matchAll(/(?:src|poster)="(\/film\/[^"]+)"/g)].map((found) => found[1]!);
+    expect(files).toEqual(["/film/panok-film.webp", "/film/panok-film.mp4", "/film/panok-reel.webp", "/film/panok-reel.mp4"]);
+    for (const file of files) expect(existsSync(`public${file}`), file).toBe(true);
   });
 
   it("explains privacy in both languages, with the ways to delete an account", async () => {

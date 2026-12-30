@@ -1,9 +1,10 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { Activity, Ban, ChartColumn, Copy, Ellipsis, Flag, KeyRound, Pencil, Plus, RefreshCw, ShieldCheck, ShieldOff, Sparkles, Trash2, TriangleAlert, UserCheck, Users, type IconNode } from "lucide";
+import { Activity, Ban, ChartColumn, Copy, Ellipsis, Flag, KeyRound, Pencil, Plus, RefreshCw, ShieldCheck, ShieldOff, SlidersHorizontal, Sparkles, Trash2, TriangleAlert, UserCheck, Users, type IconNode } from "lucide";
 import { useState, type ReactNode } from "react";
 import { Link } from "wouter";
+import { QUIET_SECONDS } from "../../lib/notify";
 import { DEFAULT_AI_RULES } from "../../lib/ai-rules";
-import { api, get, type AdminEvent, type Fault, type Person, type Report, type ServerAi, type Stats } from "../api";
+import { api, get, type AdminEvent, type Fault, type Person, type Report, type ServerAi, type ServerSettings as Settings, type Stats } from "../api";
 import { errorText, queryClient, useLocale, useMe, usePath, useS, useWs } from "../data";
 import { Avatar, Confirm, Dialog, DialogHead, Empty, Field, Grow, Icon, IconButton, KeepOpen, MenuItem, MenuLine, Popover, Rows, Segmented, Select } from "../parts/base";
 import { ago, fileSize, fold, fullDate, tag } from "../parts/dates";
@@ -11,11 +12,11 @@ import { toast } from "../parts/toast";
 import { ADMIN } from "./admin-words";
 import { Head } from "./head";
 import { Providers } from "./ai-providers";
-import { Part, Sections } from "./settings";
+import { Line, Part, Sections } from "./settings";
 
-const SECTIONS = ["people", "reports", "stats", "events", "faults", "ai"] as const;
+const SECTIONS = ["people", "reports", "stats", "events", "faults", "ai", "settings"] as const;
 type Section = (typeof SECTIONS)[number];
-const ICONS: Record<Section, IconNode> = { people: Users, reports: Flag, stats: ChartColumn, events: Activity, faults: TriangleAlert, ai: Sparkles };
+const ICONS: Record<Section, IconNode> = { people: Users, reports: Flag, stats: ChartColumn, events: Activity, faults: TriangleAlert, ai: Sparkles, settings: SlidersHorizontal };
 
 const useA = () => ADMIN[useLocale()];
 const useAdmin = <T,>(path: string) => useQuery({ queryKey: ["admin", path], queryFn: () => get<T>(`/admin${path}`) });
@@ -41,7 +42,7 @@ export default function AdminView({ section }: { section?: string }) {
       <Head title={s.admin} action={current === "people" ? <button type="button" className="btn btn-primary btn-sm max-md:btn-md gap-1.5" onClick={() => setAdding(true)}><Icon of={Plus} />{a.addPerson}</button> : null} />
       <div className={`grid gap-6 px-4 pb-12 ${current === "ai" ? "md:grid-cols-[12rem_minmax(0,60rem)]" : "md:grid-cols-[12rem_minmax(0,48rem)]"} md:gap-10 md:px-6`}>
         <Sections label={s.admin} current={current} items={SECTIONS.map((key) => ({ key, href: path(`/admin/${key}`), icon: ICONS[key], name: a[key], count: key === "reports" ? openReports : undefined }))} />
-        <div className="min-w-0 space-y-10">{current === "people" ? <People /> : current === "reports" ? <Reports /> : current === "stats" ? <Numbers /> : current === "events" ? <Events /> : current === "faults" ? <Faults /> : <Ai />}</div>
+        <div className="min-w-0 space-y-10">{current === "people" ? <People /> : current === "reports" ? <Reports /> : current === "stats" ? <Numbers /> : current === "events" ? <Events /> : current === "faults" ? <Faults /> : current === "ai" ? <Ai /> : <ServerSettings />}</div>
       </div>
       {adding && <AddPerson onClose={() => setAdding(false)} />}
     </>
@@ -355,6 +356,28 @@ function Rules({ rules }: { rules: string | null }) {
         <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2"><button className="btn btn-primary" disabled={text.trim() === now}>{s.save}</button>{rules !== null && <button type="button" className="btn btn-ghost" onClick={() => setAsking(true)}>{a.rulesReset}</button>}<span className="text-sm text-muted">{rules === null ? a.rulesDefault : a.rulesOwn}</span></div>
       </form>
       {asking && <Confirm title={a.rulesReset} text={a.rulesResetAsk} action={a.rulesReset} onClose={() => setAsking(false)} onYes={() => run("PATCH", "/ai", { rules: null })} />}
+    </Part>
+  );
+}
+
+/** How the server behaves for everyone. */
+function ServerSettings() {
+  const settings = useAdmin<Settings>("/settings");
+  return <Read query={settings}>{(data) => <Gathering key={data.quietSeconds} seconds={data.quietSeconds} />}</Read>;
+}
+function Gathering({ seconds }: { seconds: number }) {
+  const s = useS();
+  const a = useA();
+  const run = useRun();
+  const [wait, setWait] = useState(String(seconds || QUIET_SECONDS));
+  const save = async (quietSeconds: number) => { if (await run("PATCH", "/settings", { quietSeconds })) toast({ text: s.saved }); };
+  return (
+    <Part title={a.gather} hint={a.gatherHint}>
+      <label className="block"><Line label={seconds ? a.isOn : a.isOff}><input type="checkbox" className="toggle toggle-primary" aria-label={a.gather} checked={!!seconds} onChange={(event) => void save(event.target.checked ? QUIET_SECONDS : 0)} /></Line></label>
+      {!!seconds && <form className="mt-2 space-y-4" onSubmit={(event) => { event.preventDefault(); void save(Number(wait)); }}>
+        <Field label={a.gatherWait}><input type="number" required min={5} max={600} step={1} className="input w-40" value={wait} onChange={(event) => setWait(event.target.value)} /></Field>
+        <button className="btn btn-primary" disabled={wait === String(seconds)}>{s.save}</button>
+      </form>}
     </Part>
   );
 }

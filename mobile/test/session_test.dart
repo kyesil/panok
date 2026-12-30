@@ -60,7 +60,7 @@ void main() {
   });
 
   test('notifications count down, and come back unread when saving failed', () async {
-    final notes = session.resource('/me/notifications');
+    final notes = session.resource(noticesPath);
     await notes.refresh();
     refuse = true;
     session.markRead(cardId: '1');

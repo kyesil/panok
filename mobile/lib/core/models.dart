@@ -21,6 +21,7 @@ extension type CardData(Json json) implements Object {
   DateTime? get startAt => _date(json['startAt']);
   bool get dueHasTime => json['dueHasTime'] == true;
   bool get archived => json['archivedAt'] != null;
+  DateTime? get completedAt => _date(json['completedAt']);
   DateTime get lastActivityAt => parseDate(json['lastActivityAt']);
   DateTime get createdAt => parseDate(json['createdAt']);
   String? get createdBy => json['createdBy'];
@@ -78,9 +79,11 @@ extension type NoticeData(Json json) implements Object {
   DateTime get createdAt => parseDate(json['createdAt']);
   String get workspaceId => json['workspaceId'];
   String get workspaceName => json['workspaceName'];
-  String get cardId => json['cardId'];
-  String get cardTitle => json['cardTitle'];
-  String get boardName => json['boardName'];
+  /// Null, with its name and its board, for a summary.
+  String? get cardId => json['cardId'];
+  String? get cardTitle => json['cardTitle'];
+  String? get boardName => json['boardName'];
+  Map<String, String>? get summary => type != 'summary' ? null : {for (final key in ['about', 'period', 'from', 'to']) key: '${data[key]}'};
   String? get actorId => json['actorId'];
   String? get actor => json['actor'];
 }

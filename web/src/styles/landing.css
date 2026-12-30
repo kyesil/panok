@@ -57,6 +57,12 @@
 .landing .last span { grid-area: 1 / 1; align-self: end; opacity: 0; }
 .landing [data-at="0"] [data-line="0"], .landing [data-at="1"] [data-line="1"], .landing [data-at="2"] [data-line="2"], .landing [data-at="3"] [data-line="3"] { opacity: 1; transition: opacity .25s .55s; }
 
+.landing .film { display: grid; gap: clamp(2rem, 4vw, 3.5rem); padding: clamp(5rem, 11vw, 10rem) var(--pad); }
+.landing .film .lead p { color: var(--soft); }
+.landing .reels { display: grid; gap: 2rem 1.5rem; }
+.landing .reels video { display: block; width: 100%; height: auto; border-radius: 1rem; background: var(--panel); }
+.landing .reels figcaption { margin-top: .75rem; font-size: .95rem; color: var(--soft); }
+
 .landing .sides { display: grid; gap: clamp(2.5rem, 5vw, 5rem); padding: clamp(5rem, 11vw, 10rem) var(--pad); background: oklch(.955 .022 128); color: oklch(.25 .045 158); }
 .landing .lead { display: grid; gap: 1.2rem 4rem; align-items: end; }
 .landing .lead h2, .landing .ask h2, .landing .end h2 { font-size: clamp(2.1rem, 4.6vw, 4.1rem); }
@@ -86,6 +92,8 @@
 .landing footer small { flex-basis: 100%; font-size: .8125rem; line-height: 1.5; opacity: .8; }
 
 @media (min-width: 52rem) {
+  /* 16:9 next to 9:16: widths in this proportion give both the same height. */
+  .landing .reels { grid-template-columns: 256fr 81fr; }
   .landing .lead { grid-template-columns: 1.6fr 1fr; } .landing .pair { grid-template-columns: 1fr 1fr; } .landing .end { grid-template-columns: auto 1fr; }
 }
 @media (max-width: 64rem) {

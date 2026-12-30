@@ -23,8 +23,10 @@ export const alone = (work: () => Promise<void>) => async () => {
   const lock = new pg.Client(process.env.PGURL);
   await lock.connect();
   await lock.query("select pg_advisory_lock(7265)");
-  try { await work(); } finally {
-    try { await db.delete(t.serverAi); await db.delete(t.aiProviders); } finally { await lock.end(); }
+  const clear = async () => { await db.delete(t.serverAi); await db.delete(t.aiProviders); };
+  // One that was cut short may have left something.
+  try { await clear(); await work(); } finally {
+    try { await clear(); } finally { await lock.end(); }
   }
 };
 

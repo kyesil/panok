@@ -1,4 +1,6 @@
 /** One sentence for one event, shared by the web UI, e-mails and push. Pure: safe on client and server. */
+import { stepsOf } from "./steps";
+
 export type Locale = "tr" | "en";
 export const localeOf = (value: unknown, fallback: Locale = "tr"): Locale => (value === "tr" || value === "en" ? value : fallback);
 
@@ -35,7 +37,7 @@ export function describeActivity(locale: Locale, type: string, d: Data, timeZone
       : (tr ? "kurumu kaldırdı" : "removed the institution");
     case "card.archived": return tr ? "kartı arşivledi" : "archived the card";
     case "card.restored": return tr ? "kartı arşivden çıkardı" : "restored the card";
-    case "card.assigned": return tr ? `atadı: ${people}` : `assigned ${people}`;
+    case "card.assigned": return d.subtaskId ? (tr ? `alt görevi atadı: ${d.title} (${people})` : `assigned a subtask: ${d.title} (${people})`) : tr ? `atadı: ${people}` : `assigned ${people}`;
     case "card.unassigned": return tr ? `atamayı kaldırdı: ${people}` : `unassigned ${people}`;
     case "subtask.added": return tr ? `alt görev ekledi: ${d.title}` : `added a subtask: ${d.title}`;
     case "subtask.done": return tr ? `alt görevi bitirdi: ${d.title}` : `finished a subtask: ${d.title}`;
@@ -48,8 +50,23 @@ export function describeActivity(locale: Locale, type: string, d: Data, timeZone
   }
 }
 
+/** No longer than anyone reads: the first few, and how many more. */
+const few = (phrases: string[], tr: boolean) => { const all = [...new Set(phrases)]; return all.length > 5 ? [...all.slice(0, 4), tr ? `${all.length - 4} değişiklik daha` : `${all.length - 4} more changes`] : all; };
+const spoken = (locale: Locale, type: string, d: Data, timeZone?: string) => { const text = describeActivity(locale, type, d, timeZone); return type === "comment.added" ? `“${text}”` : text; };
+
+/** A whole line of history, without the actor: "kartı taşıdı: Plan → Yapılıyor, “Malzeme geldi”". What was written stands in quotes. */
+export const describeLine = (locale: Locale, type: string, d: Data, timeZone?: string) =>
+  few(stepsOf(type, d).map((step) => spoken(locale, step.type, step.data, timeZone)), locale === "tr").join(", ");
+
 /** The same with the card named in the sentence. What stands before and after its name, so the name can be set apart: "Ayşe **Ölçüm** kartını oluşturdu". Without the actor. */
 export function describeOnCard(locale: Locale, type: string, d: Data, timeZone?: string): [before: string, after: string] {
+  const [first, ...rest] = stepsOf(type, d);
+  const [before, after] = onCard(locale, first!.type, first!.data, timeZone);
+  if (!rest.length) return [before, after];
+  const more = few(rest.map((step) => spoken(locale, step.type, step.data, timeZone)), locale === "tr").join(", ");
+  return [before, after ? `${after}, ${more}` : `and ${more}`];
+}
+function onCard(locale: Locale, type: string, d: Data, timeZone?: string): [before: string, after: string] {
   const tr = locale === "tr";
   const people = (d.names as string[] | undefined)?.join(", ") ?? "";
   const when = d.dueAt ? formatDate(locale, d.dueAt, d.hasTime, timeZone) : "";
@@ -64,7 +81,8 @@ export function describeOnCard(locale: Locale, type: string, d: Data, timeZone?:
     case "card.organization": return d.name ? (tr ? ["", `kartının kurumunu ${d.name} yaptı`] : ["set the institution of", `to ${d.name}`]) : (tr ? ["", "kartının kurumunu kaldırdı"] : ["removed the institution of", ""]);
     case "card.archived": return tr ? ["", "kartını arşivledi"] : ["archived", ""];
     case "card.restored": return tr ? ["", "kartını arşivden çıkardı"] : ["restored", ""];
-    case "card.assigned": return tr ? ["", `kartına atadı: ${people}`] : [`assigned ${people} to`, ""];
+    case "card.assigned": if (d.subtaskId) return tr ? ["", `kartında alt görevi atadı: ${d.title} (${people})`] : ["assigned a subtask of", `– ${d.title} (${people})`];
+      return tr ? ["", `kartına atadı: ${people}`] : [`assigned ${people} to`, ""];
     case "card.unassigned": return tr ? ["", `kartından atamayı kaldırdı: ${people}`] : [`unassigned ${people} from`, ""];
     case "subtask.added": return tr ? ["", `kartına alt görev ekledi: ${d.title}`] : ["added a subtask to", `– ${d.title}`];
     case "subtask.done": return tr ? ["", `kartında alt görevi bitirdi: ${d.title}`] : ["finished a subtask of", `– ${d.title}`];
@@ -77,8 +95,14 @@ export function describeOnCard(locale: Locale, type: string, d: Data, timeZone?:
   }
 }
 
-/** A notification, actor included: "Ayşe size bir iş atadı". */
+/** A notification, actor included: "Ayşe size bir iş atadı". What was written is not in it; it comes along as `excerpt`. */
 export function describeNotification(locale: Locale, type: string, d: Data, timeZone?: string): string {
+  const said = locale === "tr" ? "yorum yazdı" : "commented";
+  const rest = stepsOf(type, d).slice(1).map((step) => (step.type === "comment.added" ? said : describeActivity(locale, step.type, step.data, timeZone)));
+  const told = type === "commented" || type === "mentioned";
+  return [newsOf(locale, type, d, timeZone), ...few(rest.filter((text) => !told || text !== said), locale === "tr")].join(", ");
+}
+function newsOf(locale: Locale, type: string, d: Data, timeZone?: string): string {
   const tr = locale === "tr";
   const who = (d.actor as string | null) ?? "Panok";
   switch (type) {
@@ -91,6 +115,7 @@ export function describeNotification(locale: Locale, type: string, d: Data, time
     case "reminder": return tr
       ? `Hatırlatma: ${formatDate(locale, d.dueAt, d.hasTime, timeZone)}`
       : `Reminder: ${formatDate(locale, d.dueAt, d.hasTime, timeZone)}`;
+    case "summary": return tr ? `${d.title} hazır` : `${d.title} is ready`;
     default: return who;
   }
 }

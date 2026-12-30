@@ -1,6 +1,6 @@
 import { SendHorizontal, Sparkles } from "lucide";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { describeActivity } from "../../lib/describe";
+import { describeLine } from "../../lib/describe";
 import type { CardDetail } from "../api";
 import { useLocale, useMe, useS, useSend, useWs } from "../data";
 import { Avatar, Confirm, Grow, Icon, MenuItem, useUnsaved } from "../parts/base";
@@ -113,7 +113,7 @@ export function Discussion({ card, waiting, onAsked }: { card: CardDetail; waiti
       </> : <ul className="space-y-3">
         {card.activity.map((item) => <li key={item.id} className="flex gap-2.5 text-sm">
           {item.actorId ? <Avatar id={item.actorId} name={item.actor ?? "?"} size={24} /> : <img src="/mark.png" alt="" className="size-6" />}
-          <p className="min-w-0 flex-1 break-words"><span className="font-medium">{item.actor ?? "Panok"}</span>{item.via === "api" && <span className="text-muted"> (API)</span>} {item.type === "comment.added" ? <span className="text-muted">“{describeActivity(locale, item.type, item.data)}”</span> : describeActivity(locale, item.type, item.data)} {time(item.createdAt)}</p>
+          <p className="min-w-0 flex-1 break-words"><span className="font-medium">{item.actor ?? "Panok"}</span>{item.via === "api" && <span className="text-muted"> (API)</span>} {describeLine(locale, item.type, item.data)} {time(item.createdAt)}</p>
         </li>)}
       </ul>}
     </section>

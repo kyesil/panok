@@ -11,6 +11,7 @@ import 'common.dart';
 import 'create.dart';
 import 'files.dart';
 import 'home.dart';
+import 'events.dart';
 import 'inbox.dart';
 import 'organizations.dart';
 import 'profile.dart';
@@ -91,6 +92,9 @@ class Head extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Column(mainAxisSize: MainAxisSize.min, children: [_bar(context), const SyncLine()]);
 
+  /// Side by side they leave more room for the name.
+  static final _near = IconButton.styleFrom(fixedSize: const Size(40, 48), minimumSize: const Size(40, 48), padding: EdgeInsets.zero, tapTargetSize: MaterialTapTargetSize.shrinkWrap);
+
   Widget _bar(BuildContext context) => Padding(padding: const EdgeInsets.fromLTRB(8, 5, 3, 3), child: Row(children: [
     Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (onTitle == null) name(context) else Semantics(button: true, child: InkWell(borderRadius: BorderRadius.circular(8), onTap: onTitle, child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 44), child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -100,7 +104,8 @@ class Head extends StatelessWidget {
     ])),
     ...tools,
     if (search) const SearchButton(),
-    IconButton(onPressed: () => navigator.currentState!.push(MaterialPageRoute<void>(builder: (_) => const InboxScreen())), tooltip: session.unread > 0 ? '${t('inbox')} (${session.unread})' : t('inbox'),
+    IconButton(onPressed: () => navigator.currentState!.push(MaterialPageRoute<void>(builder: (_) => const EventsScreen())), tooltip: t('events'), style: _near, icon: const Icon(LucideIcons.history)),
+    IconButton(style: _near, onPressed: () => navigator.currentState!.push(MaterialPageRoute<void>(builder: (_) => const InboxScreen())), tooltip: session.unread > 0 ? '${t('inbox')} (${session.unread})' : t('inbox'),
       icon: Badge(isLabelVisible: session.unread > 0, label: Text(session.unread > 99 ? '99+' : '${session.unread}'), backgroundColor: context.colors.error, textColor: context.colors.onError, child: const Icon(LucideIcons.bell))),
     IconButton(onPressed: () => _menu(context), tooltip: t('account'), icon: Avatar(id: session.userId, name: session.account.name, size: 30)),
   ]));

@@ -1,6 +1,8 @@
 import type { listCards, getCard, home, listActivity } from "../server/services/cards";
 import type { listFaults, listPeople, listReports, readStats } from "../server/services/admin";
 import type { readServerAi } from "../server/ai/providers";
+import type { readServer } from "../server/services/server";
+import type { listSummaries, readSummary } from "../server/services/summaries";
 import type { listSessions } from "../server/services/auth";
 import type { bootstrap, listInvites, listWorkspaces } from "../server/services/workspaces";
 
@@ -29,8 +31,8 @@ export type Me = {
   server: { url: string; maxUploadBytes: number; mail: boolean; push: boolean; chatgpt: boolean };
 };
 export type Notification = {
-  id: string; type: string; data: Record<string, any>; readAt: string | null; createdAt: string; workspaceId: string; boardId: string; cardId: string;
-  actorId: string | null; actor: string | null; cardTitle: string; cardNumber: number; boardName: string; workspaceName: string;
+  id: string; type: string; data: Record<string, any>; readAt: string | null; createdAt: string; workspaceId: string; /** Null, with the card's name, for a summary. */ boardId: string | null; cardId: string | null;
+  actorId: string | null; actor: string | null; cardTitle: string | null; cardNumber: number | null; boardName: string | null; workspaceName: string;
 };
 export type Person = Result<typeof listPeople>[number];
 export type Report = Result<typeof listReports>[number];
@@ -38,6 +40,9 @@ export type Stats = Result<typeof readStats>;
 export type AdminEvent = { id: number; type: string; createdAt: string; actorId: string | null; actor: string | null; workspace: string | null; subjectId?: string | null; subject?: string | null; via?: string };
 export type Fault = Result<typeof listFaults>[number];
 export type ServerAi = Result<typeof readServerAi>;
+export type ServerSettings = Result<typeof readServer>;
+export type Summary = Result<typeof readSummary>;
+export type SummaryWish = Result<typeof listSummaries>[number];
 export type Sessions = { items: Result<typeof listSessions>; mobileDays: number | null };
 export type ApiKey = {
   id: string; name: string; prefix: string; scope: "read" | "write"; contacts: boolean; workspaceId: string;

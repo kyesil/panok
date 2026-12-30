@@ -9,5 +9,7 @@ export default async function setup() {
   const pool = new pg.Pool({ connectionString: url });
   await pool.query("drop schema public cascade; drop schema if exists drizzle cascade; create schema public;");
   await migrate(drizzle(pool), { migrationsFolder: "./drizzle" });
+  // Every change is told by itself here; what gathers them is tried in quiet.test.ts.
+  await pool.query("insert into server_settings (id, quiet_seconds) values (1, 0)");
   await pool.end();
 }

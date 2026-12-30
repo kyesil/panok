@@ -7,8 +7,8 @@ import app from "./app";
 const server = new Hono();
 server.use(serveStatic({
   root: fileURLToPath(new URL("../client", import.meta.url)),
-  // File names under /assets change with their content, the rest keep theirs.
-  onFound: (path, c) => c.header("cache-control", /[\\/]assets[\\/]/.test(path) ? "public, max-age=31536000, immutable" : "public, max-age=0"),
+  // File names under /assets change with their content, the rest keep theirs. The films are large, so a browser may keep them for a week.
+  onFound: (path, c) => c.header("cache-control", /[\\/]assets[\\/]/.test(path) ? "public, max-age=31536000, immutable" : /[\\/]film[\\/]/.test(path) ? "public, max-age=604800" : "public, max-age=0"),
 }));
 server.all("*", (c) => app.fetch(c.req.raw));
 

@@ -3,14 +3,17 @@ import 'package:material_ui/material_ui.dart';
 import '../core/dates.dart';
 import '../core/i18n.dart';
 import '../core/models.dart';
+import '../core/session.dart' show noticesPath;
 import '../core/theme.dart';
 import 'common.dart';
 import 'home.dart';
+import 'profile.dart';
 
-/// Opens what a notification is about, in the workspace it came from.
-Future<void> openNotice({required String workspaceId, required String cardId}) async {
+/// Opens what a notification is about, in the workspace it came from: a card, or a summary.
+Future<void> openNotice({required String workspaceId, String? cardId, Map<String, String>? summary}) async {
   if (session.workspaceId != workspaceId) await session.openWorkspace(workspaceId);
-  if (session.workspace != null) openCard(cardId);
+  if (session.workspace == null) return;
+  if (cardId != null) { openCard(cardId); } else if (summary != null) { await navigator.currentState!.push(MaterialPageRoute<void>(builder: (_) => ProfileScreen(start: ProfileScreen.summaries, summary: summary))); }
 }
 
 class NoticeRow extends StatelessWidget {
@@ -18,13 +21,13 @@ class NoticeRow extends StatelessWidget {
   final NoticeData note;
   @override
   Widget build(BuildContext context) => InkWell(
-    onTap: () => openNotice(workspaceId: note.workspaceId, cardId: note.cardId),
+    onTap: () { if (note.cardId == null && note.unread) session.markRead(ids: [note.id]); openNotice(workspaceId: note.workspaceId, cardId: note.cardId, summary: note.summary); },
     child: Padding(padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 6), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Avatar(id: note.actorId, name: note.actor ?? '?', size: 32), const SizedBox(width: 6),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(describeNotice(note.type, note.data), style: context.type.bodyMedium!.copyWith(fontWeight: note.unread ? FontWeight.w600 : FontWeight.w400)),
         if (note.data['excerpt'] != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text('“${note.data['excerpt']}”', maxLines: 2, overflow: TextOverflow.ellipsis)),
-        Padding(padding: const EdgeInsets.only(top: 2), child: Text('${note.cardTitle} · ${note.workspaceId == session.workspaceId ? note.boardName : note.workspaceName} · ${ago(note.createdAt)}', maxLines: 2, overflow: TextOverflow.ellipsis, style: context.type.bodySmall)),
+        Padding(padding: const EdgeInsets.only(top: 2), child: Text([?note.cardTitle, note.workspaceId == session.workspaceId && note.boardName != null ? note.boardName! : note.workspaceName, ago(note.createdAt)].join(' · '), maxLines: 2, overflow: TextOverflow.ellipsis, style: context.type.bodySmall)),
       ])),
       if (note.unread) Padding(padding: const EdgeInsets.only(left: 4, top: 3), child: Semantics(label: t('unreadOnly'), child: Container(width: 8, height: 8, decoration: BoxDecoration(color: context.colors.primary, shape: BoxShape.circle)))),
     ])),
@@ -41,11 +44,11 @@ class InboxScreen extends StatefulWidget {
 class _InboxScreenState extends State<InboxScreen> {
   final _older = <NoticeData>[];
   bool _more = false, _end = false, _unread = false;
-  String get _path => '/me/notifications${_unread ? '?unread=true' : ''}';
+  String get _path => '$noticesPath${_unread ? '&unread=true' : ''}';
   Future<void> _loadMore(NoticeData last) async {
     setState(() => _more = true);
     final asked = _path;
-    final page = await attempt<Object>(() async => await session.api.get('$asked${_unread ? '&' : '?'}before=${last.createdAt.toUtc().toIso8601String()}'));
+    final page = await attempt<Object>(() async => await session.api.get('$asked&before=${last.createdAt.toUtc().toIso8601String()}'));
     if (!mounted) return;
     setState(() { _more = false; if (page is Map && asked == _path) { final items = (page['items'] as List).cast<Json>(); _older.addAll(items.map(NoticeData.new)); _end = items.length < 50; } });
   }

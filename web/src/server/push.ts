@@ -46,8 +46,8 @@ export async function pushToUser(userId: string, write: (deviceLocale: string) =
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: JSON.stringify({ message: {
         token: device.token, notification: { title: message.title, body: message.body.slice(0, 240) }, data: message.data,
-        android: { priority: "high", notification: { channel_id: "panok", tag: message.data.cardId } },
-        apns: { payload: { aps: { sound: "default", "thread-id": message.data.cardId } } },
+        android: { priority: "high", notification: { channel_id: "panok", tag: message.data.cardId ?? message.data.notificationId } },
+        apns: { payload: { aps: { sound: "default", "thread-id": message.data.cardId ?? message.data.notificationId } } },
       } }),
     });
     if (response.ok) return true;

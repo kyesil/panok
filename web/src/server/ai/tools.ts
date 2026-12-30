@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { describeActivity } from "../../lib/describe";
+import { describeLine } from "../../lib/describe";
 import { env } from "../env";
 import { AppError, found } from "../errors";
 import type { Ctx } from "../services/access";
@@ -37,7 +37,7 @@ function present(world: World, card: CardSummary, scope: ToolScope) {
     due: card.dueAt ?? undefined, completed: card.completedAt ?? undefined,
     subtasks: card.subtasksTotal ? `${card.subtasksDone}/${card.subtasksTotal}` : undefined,
     last_change: card.lastActivityAt,
-    last_state: card.lastActivity ? `${card.lastActivity.actor ?? "Panok"}: ${plainText(describeActivity(scope.locale, card.lastActivity.type, card.lastActivity.data, scope.timeZone))}` : undefined,
+    last_state: card.lastActivity ? `${card.lastActivity.actor ?? "Panok"}: ${plainText(describeLine(scope.locale, card.lastActivity.type, card.lastActivity.data, scope.timeZone))}` : undefined,
     url: `${env.appUrl}/ui/w/${world.id}/c/${card.id}`,
   };
 }
@@ -109,7 +109,7 @@ export const TOOLS: Tool[] = [
         institution_details: world.organizations.find((item) => item.id === card.organizationId),
         files: card.files.map(({ id, name, size }) => ({ id, name, size })),
         comments: card.comments.slice(0, 30).map((item) => ({ by: item.isAi ? "Panok AI" : item.author, at: item.createdAt, text: clip(plainText(item.body), 1500) })),
-        history: card.activity.slice(0, 30).map((item) => `${item.createdAt.toISOString()} ${item.actor ?? "Panok"}: ${plainText(describeActivity(scope.locale, item.type, item.data, scope.timeZone))}`),
+        history: card.activity.slice(0, 30).map((item) => `${item.createdAt.toISOString()} ${item.actor ?? "Panok"}: ${plainText(describeLine(scope.locale, item.type, item.data, scope.timeZone))}`),
       };
     },
   }),
@@ -160,7 +160,7 @@ export const TOOLS: Tool[] = [
       const board = boardIn(await bootstrap(ctx), scope, input.board_id);
       const rows = await listActivity(ctx, { boardId: board?.id, limit: input.limit });
       return rows.map((row) => ({ at: row.createdAt, who: row.actor ?? "Panok", card: `#${row.cardNumber} ${row.cardTitle}`, card_id: row.cardId,
-        what: clip(plainText(describeActivity(scope.locale, row.type, row.data, scope.timeZone)), 300) }));
+        what: clip(plainText(describeLine(scope.locale, row.type, row.data, scope.timeZone)), 300) }));
     },
   }),
   tool({

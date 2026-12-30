@@ -1,18 +1,19 @@
-import { AlignLeft, Archive, ArchiveRestore, Building2, CalendarClock, ChevronDown, Ellipsis, Eye, EyeOff, GripVertical, Link as LinkIcon, ListChecks, MapPin, MessageSquare, Phone, Plus, Tag, Trash2, User, UserPlus, X, Mail } from "lucide";
+import { AlignLeft, Archive, ArchiveRestore, Building2, CalendarClock, Check, ChevronDown, Ellipsis, Eye, EyeOff, GripVertical, ListChecks, MapPin, MessageSquare, Phone, Plus, RotateCcw, Tag, Trash2, User, UserPlus, X, Mail } from "lucide";
 import { monitorForElements } from "@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError, type CardDetail } from "../api";
 import { queryClient, useCard, useCardActions, useLocale, useMarkRead, useMe, useOpenCard, useS, useSend, useWs, errorText } from "../data";
 import { Avatar, Avatars, Bone, Confirm, Dialog, Empty, Grow, Icon, IconButton, MenuItem, MenuLine, Popover, useLeave, useUnsaved } from "../parts/base";
-import { DoneRing, DueChip, LabelChips, mapsLink } from "../parts/card";
+import { DueChip, LabelChips, mapsLink, ShareItem } from "../parts/card";
 import { ago, dueText, isLate } from "../parts/dates";
 import { Markdown } from "../parts/markdown";
-import { ColumnOptions, DateForm, ContactOptions, LabelOptions, OrganizationOptions, PeopleOptions } from "../parts/pickers";
+import { DateForm, ContactOptions, LabelOptions, OrganizationOptions, PeopleOptions } from "../parts/pickers";
 import { dropBefore, useSortable } from "../parts/sortable";
 import { Unsaved } from "../parts/unsaved";
 import { toast } from "../parts/toast";
 import { Discussion } from "./comments";
 import { Files, useFileDrop, useUploads } from "./files";
+import { askStatus } from "./status";
 
 export function CardDialog({ id }: { id: string }) {
   const s = useS();
@@ -42,8 +43,8 @@ function Opened({ card, close, waiting, onAsked }: { card: CardDetail; close: ()
   const s = useS();
   const locale = useLocale();
   const { user } = useMe();
-  const { ws, board, column, member, id: wsId } = useWs();
-  const { patch, choose, move } = useCardActions();
+  const { ws, board, column, member } = useWs();
+  const { patch, choose, nextFor } = useCardActions();
   const send = useSend();
   const leave = useLeave();
   const area = useRef<HTMLDivElement>(null);
@@ -58,6 +59,7 @@ function Opened({ card, close, waiting, onAsked }: { card: CardDetail; close: ()
   const phone = contact?.phone || organization?.phone;
   const mail = contact?.email || organization?.email;
   const open = column(card.columnId)?.kind === "normal";
+  const next = card.archivedAt ? undefined : nextFor(card);
   // Someone without an institution stays on the card when one is chosen.
   const setOrganization = (organizationId: string | null) => void patch(card.id, { organizationId }, { organizationId, contactId: contact && (!contact.organizationId || contact.organizationId === organizationId) ? contact.id : null });
 
@@ -65,16 +67,14 @@ function Opened({ card, close, waiting, onAsked }: { card: CardDetail; close: ()
     <div ref={area} data-hue={here?.color} className="relative">
       {over && <div className="absolute inset-2 z-20 grid place-items-center rounded-2xl border-2 border-dashed border-primary bg-base-100/90 text-lg font-semibold">{s.dropFiles}</div>}
       <header className="tint-ground sticky top-0 z-10 flex items-center gap-1 rounded-t-2xl px-3 py-2 max-md:rounded-none max-md:pt-[calc(.5rem+env(safe-area-inset-top))] md:static md:px-5">
-        <Popover label={s.moveTo} width={280} button={(props) => <button type="button" className="flex min-w-0 items-center gap-1.5 rounded-field px-2 py-1.5 text-sm font-medium hover:bg-base-content/[.07] max-md:py-2.5" {...props}><span className="min-w-0 shrink-[99] truncate font-normal opacity-80">{here?.name}</span><span aria-hidden="true">·</span><span className="min-w-0 truncate">{column(card.columnId)?.name}</span><Icon of={ChevronDown} size={14} /></button>}>
-          {(shut) => <ColumnOptions title={s.moveTo} boardId={card.boardId} columnId={card.columnId} onChoose={(columnId) => { shut(); void move(card, columnId, null); }} />}
-        </Popover>
+        <button type="button" disabled={!!card.archivedAt} title={s.changeStatus} aria-label={`${s.changeStatus}: ${here?.name}, ${column(card.columnId)?.name}`} onClick={() => askStatus(card)} className="flex min-w-0 items-center gap-1.5 rounded-field px-2 py-1.5 text-sm font-medium hover:bg-base-content/[.07] max-md:py-2.5"><span className="min-w-0 shrink-[99] truncate font-normal opacity-80">{here?.name}</span><span aria-hidden="true">·</span><span className="min-w-0 truncate">{column(card.columnId)?.name}</span><Icon of={ChevronDown} size={14} /></button>
         <span className="tabular text-xs opacity-70 max-sm:hidden">#{card.number}</span>
         <span className="flex-1" />
         <button type="button" aria-pressed={watching} className="btn btn-ghost btn-sm max-md:btn-md font-medium" onClick={() => void patch(card.id, { watching: !watching }, { watcherIds: watching ? card.watcherIds.filter((id) => id !== user.id) : [...card.watcherIds, user.id] })}><Icon of={watching ? EyeOff : Eye} size={16} /><span className="max-sm:sr-only">{watching ? s.unfollow : s.follow}</span></button>
         <IconButton of={MessageSquare} label={s.comment} className="md:hidden" onClick={() => { const place = document.getElementById("discussion"); place?.scrollIntoView({ block: "start" }); place?.querySelector("textarea")?.focus({ preventScroll: true }); }} />
         <Popover align="end" width={232} label={s.more} button={(props) => <IconButton of={Ellipsis} label={s.more} {...props} />}>
           {(shut) => <>
-            <MenuItem icon={<Icon of={LinkIcon} />} onClick={async () => { shut(); await navigator.clipboard.writeText(`${location.origin}/ui/w/${wsId}/c/${card.id}`); toast({ text: s.copied }); }}>{s.copyLink}</MenuItem>
+            <ShareItem card={card} close={shut} />
             {card.archivedAt
               ? <><MenuItem icon={<Icon of={ArchiveRestore} />} onClick={() => { shut(); void patch(card.id, { archived: false }); }}>{s.restore}</MenuItem><MenuLine /><MenuItem tone="error" icon={<Icon of={Trash2} />} onClick={() => { shut(); setDeleting(true); }}>{s.deleteCard}</MenuItem></>
               : <MenuItem icon={<Icon of={Archive} />} onClick={async () => { shut(); if (await patch(card.id, { archived: true })) { close(); toast({ text: s.archivedToast, action: { label: s.undo, run: () => patch(card.id, { archived: false }) } }); } }}>{s.archive}</MenuItem>}
@@ -87,8 +87,8 @@ function Opened({ card, close, waiting, onAsked }: { card: CardDetail; close: ()
       <div className="grid md:grid-cols-[minmax(0,1fr)_21rem]">
         <div className="space-y-6 px-2.5 py-5 md:px-6">
           <div className="flex gap-3">
-            <DoneRing card={card} className="mt-1.5 !size-6" />
             <Title key={card.id} title={card.title} onSave={(title) => patch(card.id, { title }, { title })} />
+            {next && <button type="button" className="btn btn-sm max-md:btn-md mt-0.5 shrink-0" onClick={() => askStatus(card, next.id)}><Icon of={open ? Check : RotateCcw} size={16} />{open ? s.complete : s.reopen}</button>}
           </div>
 
           <div className="flex flex-wrap gap-x-5 gap-y-3.5">

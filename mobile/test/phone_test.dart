@@ -57,6 +57,22 @@ void main() {
       expect(await again.unsent(), isEmpty);
     });
 
+    test('what happened is found by its kind, its day and its words', () async {
+      final phone = await PhoneApi.create(), at = '/w/${phone.book.id}', board = phone.book.workspace['boards'][0] as Json;
+      final card = await phone.call('POST', '$at/cards', body: {'id': newId(), 'title': 'Pompa', 'boardId': board['id']});
+      await phone.call('POST', '$at/cards/${card['id']}/comments', body: {'body': '${'Uzun bir not. ' * 20}Vana SÖKÜLDÜ'});
+      await phone.call('PATCH', '$at/cards/${card['id']}', body: {'title': 'Pompa istasyonu'});
+      Future<List<Object?>> ask(String query) async => [for (final item in (await phone.get('$at/events?$query'))['items']) item['type']];
+      expect(await ask(''), ['card.renamed', 'comment.added', 'card.created']);
+      expect(await ask('kinds=comment,file'), ['comment.added']);
+      expect(await ask('q=vana%20sokuldu'), ['comment.added']);
+      expect(await ask('q=${board['id']}'), isEmpty);
+      final tomorrow = DateTime.now().add(const Duration(days: 1)).toUtc().toIso8601String();
+      expect([(await ask('to=$tomorrow')).length, await ask('from=$tomorrow')], [3, isEmpty]);
+      final page = await phone.get('$at/events?limit=2') as Json;
+      expect([page['more'], await ask('before=${page['items'][1]['id']}')], [true, ['card.created']]);
+    });
+
     test('files without a card, people without an institution, and the first words of a description', () async {
       final phone = await PhoneApi.create(), at = '/w/${phone.book.id}', board = phone.book.workspace['boards'][0] as Json;
       final target = await phone.call('POST', '$at/files', body: {'name': 'Şartname.txt', 'mime': 'text/plain', 'size': 3});

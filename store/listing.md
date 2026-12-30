@@ -85,11 +85,11 @@ Hesaplar davetle açılır. Ekibinizin yöneticisi sizi davet eder. Panok açık
 ### Release notes
 
 ```text
-• Dosyalar bölümü: kartlardaki bütün dosyalar bir arada
-• Üst çubuktan çalışma alanları ve panolar arasında geçiş
-• Aramada son aranan ve açılanlar
-• Kuruma bağlı olmayan kişi ekleme
-• Yazı alanlarında ve bağlantılarda görünüm düzeltmeleri
+• Olaylar: çalışma alanında olanları tarihe, kişiye, panoya ve türe göre süzün, içinde arayın
+• Gün, hafta, ay ve yıl sonu özetleri
+• Hangi bildirimi nereden alacağınızı siz seçin; art arda yapılanlar tek bildirimde toplanır
+• Durumu karttaki menüden, isterseniz bir yorumla değiştirin
+• Ana sayfada Bitenler, kartlarda bağlantı paylaşma
 ```
 
 ## English
@@ -156,11 +156,11 @@ Accounts are by invitation from an admin on your team. Panok is open source (GPL
 ### Release notes
 
 ```text
-• Files: everything attached to your cards in one place
-• Switch workspaces and boards from the top bar
-• Search shows what you looked for and opened last
-• Add contacts without an institution
-• Cleaner text fields and links
+• Events: filter what happened in the workspace by date, person, board and kind, and search in it
+• Summaries at the end of the day, week, month and year
+• Choose what you hear of and where; changes made in a row come as one notification
+• Change a card's status from its menu, with a comment if you like
+• Finished work on the home page, and links to share a card
 ```
 
 ## Review notes (App Store, and "App access" on Play)

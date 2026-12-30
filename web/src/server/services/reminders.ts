@@ -3,6 +3,7 @@ import { db, t } from "../db";
 import { fault } from "../faults";
 import { mutate } from "./mutation";
 import { dispatchOutbox } from "./outbox";
+import { runSummaries } from "./summaries";
 import { emptyTrash, readFiles, sweepUploads } from "./files";
 
 const isDue = and(lt(t.cards.remindAt, sql`now()`), sql`${t.cards.remindedFor} is distinct from ${t.cards.remindAt}`, isNull(t.cards.archivedAt),
@@ -33,11 +34,13 @@ export async function maybeRunReminders() {
   if (Date.now() - lastRun < 30_000) return;
   lastRun = Date.now();
   await runReminders();
+  await runSummaries();
   await dispatchOutbox();
 }
 
 export async function runMaintenance() {
   const reminders = await runReminders();
+  await runSummaries();
   const delivered = await dispatchOutbox();
   await db.delete(t.changes).where(lt(t.changes.createdAt, sql`now() - interval '7 days'`));
   await db.delete(t.sessions).where(lt(t.sessions.expiresAt, sql`now()`));
@@ -59,7 +62,7 @@ export function startScheduler() {
   let round = 0;
   timer = setInterval(() => {
     // Every minute the reminders, once an hour the cleaning as well.
-    const work = round++ % 60 === 0 ? runMaintenance() : runReminders().then(() => dispatchOutbox());
+    const work = round++ % 60 === 0 ? runMaintenance() : runReminders().then(() => runSummaries()).then(() => dispatchOutbox());
     work.catch((error) => fault("scheduler", error));
   }, 60_000);
   timer.unref();

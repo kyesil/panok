@@ -31,7 +31,7 @@ class PanokApp extends StatefulWidget {
 class _PanokAppState extends State<PanokApp> with WidgetsBindingObserver {
   Session? _session;
   /// A card someone asked for before the app was ready to show it.
-  ({String? server, String? user, String workspace, String card})? _wanted;
+  ({String? server, String? user, String workspace, String? card, Map<String, String>? summary})? _wanted;
   StreamSubscription<Uri>? _links;
 
   @override
@@ -48,7 +48,7 @@ class _PanokAppState extends State<PanokApp> with WidgetsBindingObserver {
     await introduceDevice();
     await accounts.load();
     _links = AppLinks().uriLinkStream.listen(_link);
-    await Push.start((data) => _want((server: data['server'], user: data['userId'], workspace: '${data['workspaceId']}', card: '${data['cardId']}')));
+    await Push.start((data) => _want((server: data['server'], user: data['userId'], workspace: '${data['workspaceId']}', card: data['cardId'], summary: data['summary'] == null ? null : Uri.splitQueryString('${data['summary']}'))));
     if (accounts.session case final session?) unawaited(Push.register(session));
   }
   @override
@@ -75,7 +75,7 @@ class _PanokAppState extends State<PanokApp> with WidgetsBindingObserver {
     if (_session != now) {
       _session?.removeListener(_sessionChanged);
       _session = now?..addListener(_sessionChanged);
-      now?.onNotice = (note) => toast('${describeNotice(note.type, note.data)}: ${note.cardTitle}', action: t('show'), run: () => openNotice(workspaceId: note.workspaceId, cardId: note.cardId));
+      now?.onNotice = (note) => toast('${describeNotice(note.type, note.data)}: ${note.cardTitle ?? note.workspaceName}', action: t('show'), run: () => openNotice(workspaceId: note.workspaceId, cardId: note.cardId, summary: note.summary));
       now?.api.onLost = (why) => toast(t('lostChange', errorText(why)));
       navigator.currentState?.popUntil((route) => route.isFirst);
       tab.value = 0;
@@ -93,9 +93,11 @@ class _PanokAppState extends State<PanokApp> with WidgetsBindingObserver {
   /* ---- arriving from a link or a notification --------------------------------- */
   void _link(Uri uri) {
     final match = RegExp(r'^/ui/w/([0-9a-f-]{36})/c/([0-9a-f-]{36})$').firstMatch(uri.path);
-    if (match != null) _want((server: uri.origin, user: null, workspace: match[1]!, card: match[2]!));
+    final summary = RegExp(r'^/ui/w/([0-9a-f-]{36})/profile/summaries$').firstMatch(uri.path);
+    if (summary != null) _want((server: uri.origin, user: null, workspace: summary[1]!, card: null, summary: uri.queryParameters));
+    if (match != null) _want((server: uri.origin, user: null, workspace: match[1]!, card: match[2]!, summary: null));
   }
-  void _want(({String? server, String? user, String workspace, String card}) target) { _wanted = target; _open(); }
+  void _want(({String? server, String? user, String workspace, String? card, Map<String, String>? summary}) target) { _wanted = target; _open(); }
 
   void _open() {
     final target = _wanted, now = accounts.session;
@@ -109,7 +111,7 @@ class _PanokAppState extends State<PanokApp> with WidgetsBindingObserver {
     }
     if (now.workspace == null) return;
     _wanted = null;
-    WidgetsBinding.instance.addPostFrameCallback((_) { if (accounts.session == now) unawaited(openNotice(workspaceId: target.workspace, cardId: target.card)); });
+    WidgetsBinding.instance.addPostFrameCallback((_) { if (accounts.session == now) unawaited(openNotice(workspaceId: target.workspace, cardId: target.card, summary: target.summary)); });
   }
 
   @override

@@ -9,6 +9,15 @@ import 'package:panok/core/models.dart';
 import 'package:panok/core/recent.dart';
 
 void main() {
+  test('what someone did to a card in one go is told in one sentence', () {
+    language = 'tr';
+    final Json move = {'fromName': 'Plan', 'toName': 'Yapılıyor', 'also': [{'type': 'comment.added', 'data': {'excerpt': 'Malzeme geldi'}}, {'type': 'subtask.done', 'data': {'title': 'Ölç'}}]};
+    expect(describeLine('card.moved', move), 'kartı taşıdı: Plan → Yapılıyor, “Malzeme geldi”, alt görevi bitirdi: Ölç');
+    expect(describeOnCard('card.moved', move), ('', 'kartını taşıdı: Plan → Yapılıyor, “Malzeme geldi”, alt görevi bitirdi: Ölç'));
+    expect(describeNotice('moved', {...move, 'actor': 'Kamil'}), 'Kamil kartı Yapılıyor sütununa taşıdı, yorum yazdı, alt görevi bitirdi: Ölç');
+    expect(describeLine('comment.added', {'excerpt': 'Merhaba'}), '“Merhaba”');
+  });
+
   test('a phone names itself in plain letters', () {
     expect(deviceAgent('Samsung SM-G991B', 'Android 15'), 'Panok/1 (Samsung SM-G991B; Android 15)');
     expect(deviceAgent('iPhone 15 (Pro);\n', 'iOS\u00a026.1'), 'Panok/1 (iPhone 15 Pro; iOS 26.1)');

@@ -1,5 +1,7 @@
-import { and, asc, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, sql, type SQL } from "drizzle-orm";
 import { brief } from "../../lib/brief";
+import { EVENT_KINDS, moveType, type EventKind, type Step } from "../../lib/steps";
+import { hashToken as digest } from "../crypto";
 import { db, t, type Tx } from "../db";
 import { AppError, found } from "../errors";
 import type { Ctx } from "./access";
@@ -21,18 +23,20 @@ export type CardFilter = {
   q?: string; boardIds?: string[]; columnId?: string; /** User ids, or "none" for cards nobody does. */ assigneeIds?: string[]; watcherId?: string; /** Does it, follows it or has a part of it to do. */ involvedId?: string; labelIds?: string[];
   organizationIds?: string[]; status?: "open" | "done" | "cancelled" | "all"; due?: "overdue" | "today" | "week" | "none" | "any";
   dueFrom?: Date; dueTo?: Date; staleDays?: number; archived?: boolean; ids?: string[];
-  sort?: "activity" | "moved" | "due" | "created" | "title" | "position"; limit?: number; offset?: number; timeZone?: string;
+  sort?: "activity" | "completed" | "moved" | "due" | "created" | "title" | "position"; limit?: number; offset?: number; timeZone?: string;
 };
 
 /** People whose words the reader has asked not to see. */
 const hidden = (ctx: Ctx) => sql`(select b.blocked_id from user_blocks b where b.user_id = ${ctx.userId})`;
+/** A line of theirs: what it is called, without words. */
+const unheard = (type: SQL, data: SQL) => sql`(${data} - 'also') || case when ${type} = 'comment.added' then '{"excerpt":"…"}'::jsonb else '{}'::jsonb end`;
 
 /** Case and accent folding that treats Turkish İ, I, ı, i alike, so "istanbul" finds "İSTANBUL". */
 export const fold = (value: SQL | string) => sql`lower(translate(${value}, 'İIıŞşĞğÜüÖöÇç', 'iiissgguuoocc'))`;
 export const escapeLike = (text: string) => text.replace(/[\\%_]/g, "\\$&");
 
 const SORT: Record<NonNullable<CardFilter["sort"]>, SQL> = {
-  activity: sql`c.last_activity_at desc`, moved: sql`c.last_moved_at desc`, due: sql`c.due_at asc nulls last, c.last_activity_at desc`,
+  activity: sql`c.last_activity_at desc`, completed: sql`c.completed_at desc nulls last`, moved: sql`c.last_moved_at desc`, due: sql`c.due_at asc nulls last, c.last_activity_at desc`,
   created: sql`c.created_at desc`, title: sql`c.title collate "tr-x-icu" asc`, position: sql`c.position asc`,
 };
 
@@ -89,7 +93,7 @@ export async function listCards(ctx: Ctx, filter: CardFilter, tx: Tx | typeof db
       (select count(*)::int from subtasks x where x.card_id = c.id) "subtasksTotal",
       (select count(*)::int from comments x where x.card_id = c.id and (x.author_id is null or x.author_id not in ${hidden(ctx)})) "commentCount",
       (select count(*)::int from attachments x where x.card_id = c.id and x.status = 'ready') "fileCount",
-      case when a.id is null then null else jsonb_build_object('type', a.type, 'data', case when a.type = 'comment.added' and a.actor_id in ${hidden(ctx)} then a.data || '{"excerpt":"…"}' else a.data end, 'actorId', a.actor_id, 'actor', u.name) end "lastActivity",
+      case when a.id is null then null else jsonb_build_object('type', a.type, 'data', case when a.actor_id in ${hidden(ctx)} then ${unheard(sql`a.type`, sql`a.data`)} else a.data end, 'actorId', a.actor_id, 'actor', u.name) end "lastActivity",
       count(*) over ()::int total
     from cards c
     join boards b on b.id = c.board_id
@@ -119,10 +123,18 @@ export async function getCard(ctx: Ctx, id: string) {
   return { ...card, ...detail, subtasks, comments, files, activity };
 }
 
-export async function listActivity(ctx: Ctx, filter: { cardId?: string; boardId?: string; /** What the reader did, or what others did on the cards the reader follows. */ of?: "mine" | "followed"; before?: number; limit?: number }) {
+export type ActivityFilter = {
+  cardId?: string; boardId?: string; /** What the reader did, or what others did on the cards the reader follows. */ of?: "mine" | "followed"; before?: number; limit?: number;
+  boardIds?: string[]; actorIds?: string[]; kinds?: EventKind[]; from?: Date; /** Not included. */ to?: Date; /** In the card's title, in what was written, and in the names of what was touched. */ q?: string;
+};
+export async function listActivity(ctx: Ctx, filter: ActivityFilter) {
+  // What the reader may see of it. Searching looks at the same, so that it finds nothing of those they have blocked.
+  const seen = sql<Record<string, unknown>>`case when ${t.activities.actorId} in ${hidden(ctx)} then ${unheard(sql`${t.activities.type}`, sql`${t.activities.data}`)} else ${t.activities.data} end`;
+  const kinds = filter.kinds?.flatMap((kind) => EVENT_KINDS[kind] as readonly string[]);
+  const words = filter.q?.trim().split(/\s+/).filter(Boolean).slice(0, 8) ?? [];
+  const has = (text: SQL, word: string) => sql`${fold(text)} like ${fold(sql`${`%${escapeLike(word)}%`}::text`)}`;
   return db.select({
-    id: t.activities.id, type: t.activities.type,
-    data: sql<Record<string, unknown>>`case when ${t.activities.type} = 'comment.added' and ${t.activities.actorId} in ${hidden(ctx)} then ${t.activities.data} || '{"excerpt":"…"}' else ${t.activities.data} end`,
+    id: t.activities.id, type: t.activities.type, data: seen,
     via: t.activities.via, createdAt: t.activities.createdAt,
     actorId: t.activities.actorId, actor: t.users.name, cardId: t.activities.cardId, boardId: t.activities.boardId,
     cardTitle: t.cards.title, cardNumber: t.cards.number,
@@ -132,8 +144,18 @@ export async function listActivity(ctx: Ctx, filter: { cardId?: string; boardId?
       filter.cardId ? eq(t.activities.cardId, filter.cardId) : undefined,
       // Where it happened and where the card is now: a card that has left a board takes its title with it.
       filter.boardId ? and(eq(t.activities.boardId, filter.boardId), eq(t.cards.boardId, filter.boardId)) : undefined,
+      filter.boardIds?.length ? and(inArray(t.activities.boardId, filter.boardIds), eq(t.cards.boardId, t.activities.boardId)) : undefined,
       filter.of === "mine" ? eq(t.activities.actorId, ctx.userId) : undefined,
       filter.of === "followed" ? sql`${t.activities.actorId} is distinct from ${ctx.userId} and exists (select 1 from card_watchers w where w.card_id = ${t.activities.cardId} and w.user_id = ${ctx.userId})` : undefined,
+      filter.actorIds?.length ? inArray(t.activities.actorId, filter.actorIds) : undefined,
+      filter.from ? gte(t.activities.createdAt, filter.from) : undefined,
+      filter.to ? lt(t.activities.createdAt, filter.to) : undefined,
+      // One line can hold several steps.
+      kinds?.length ? sql`(${inArray(t.activities.type, kinds)} or exists (select 1 from jsonb_path_query(${seen}, '$.also[*].type') step where step #>> '{}' in ${kinds}))` : undefined,
+      ...words.map((word) => sql`(${has(sql`${t.cards.title}`, word)}
+        or exists (select 1 from jsonb_path_query(${seen}, '$.** ? (@.type() == "object").keyvalue() ? (@.key == "excerpt" || @.key == "title" || @.key == "name" || @.key == "names" || @.key == "fromName" || @.key == "toName" || (@.key == "to" && !(@.value like_regex "^[0-9a-f-]{36}$"))).value') said where ${has(sql`said #>> '{}'`, word)})
+        or exists (select 1 from comments x where x.card_id = ${t.activities.cardId} and (x.author_id is null or x.author_id not in ${hidden(ctx)}) and ${has(sql`x.body`, word)}
+          and x.id::text in (select id #>> '{}' from jsonb_path_query(${seen}, '$.**.commentId') id)))`),
       filter.before ? sql`${t.activities.id} < ${filter.before}` : undefined,
     )).orderBy(desc(t.activities.id)).limit(Math.min(filter.limit ?? 40, 200));
 }
@@ -217,14 +239,13 @@ export type CardPatch = {
 
 export const updateCard = (ctx: Ctx, id: string, patch: CardPatch) => mutate(ctx, async (m) => {
   const card = await own(m, id);
-  const ambient = async (activity: string, data: Record<string, unknown>) => m.notify(await m.audience(id), card, "updated", { activity, ...data });
 
   if (patch.title !== undefined && patch.title !== card.title) {
-    await m.activity(card, "card.renamed", { from: card.title, to: patch.title }, { title: patch.title });
+    await m.activity(card, "card.renamed", { from: card.title, to: patch.title, was: card.title }, { title: patch.title });
   }
   if (patch.description !== undefined && patch.description !== card.description) {
     if (patch.descriptionWas !== undefined && patch.descriptionWas !== card.description) throw new AppError("conflict", "The description changed", { description: card.description });
-    await m.activity(card, "card.described", {}, { description: patch.description });
+    await m.activity(card, "card.described", { was: digest(card.description), now: digest(patch.description) }, { description: patch.description });
   }
   const dateTouched = (["startAt", "dueAt", "dueHasTime", "remindMinutes"] as const).some((key) => patch[key] !== undefined);
   if (dateTouched) {
@@ -237,9 +258,8 @@ export const updateCard = (ctx: Ctx, id: string, patch: CardPatch) => mutate(ctx
     if (remindAt?.getTime() !== card.remindAt?.getTime()) await cancelReminders(m.tx, id);
     const set = { startAt, dueAt, dueHasTime, remindMinutes, remindAt };
     if (dueAt?.getTime() !== card.dueAt?.getTime() || dueHasTime !== card.dueHasTime) {
-      const data = { dueAt: dueAt?.toISOString() ?? null, hasTime: dueHasTime };
-      await m.activity(card, "card.due", data, set);
-      await ambient("card.due", data);
+      const was = { dueAt: card.dueAt?.toISOString() ?? null, hasTime: card.dueHasTime };
+      await m.activity(card, "card.due", { dueAt: dueAt?.toISOString() ?? null, hasTime: dueHasTime, was }, set);
     } else {
       await m.tx.update(t.cards).set({ ...set, version: sql`${t.cards.version} + 1` }).where(eq(t.cards.id, id));
       m.touch("card", card.boardId, id);
@@ -256,7 +276,7 @@ export const updateCard = (ctx: Ctx, id: string, patch: CardPatch) => mutate(ctx
     const set = await relation(m, organizationId, contactId);
     if (set.organizationId !== undefined && set.organizationId !== card.organizationId) {
       const [organization] = set.organizationId ? await m.tx.select({ name: t.organizations.name }).from(t.organizations).where(eq(t.organizations.id, set.organizationId)) : [];
-      await m.activity(card, "card.organization", { name: organization?.name ?? null }, set);
+      await m.activity(card, "card.organization", { name: organization?.name ?? null, id: set.organizationId, was: card.organizationId }, set);
     } else {
       await m.tx.update(t.cards).set({ ...set, version: sql`${t.cards.version} + 1` }).where(eq(t.cards.id, id));
       m.touch("card", card.boardId, id);
@@ -282,7 +302,6 @@ export const updateCard = (ctx: Ctx, id: string, patch: CardPatch) => mutate(ctx
     const type = patch.archived ? "card.archived" : "card.restored";
     await m.activity(card, type, {}, { archivedAt: patch.archived ? new Date() : null });
     if (patch.archived) await cancelReminders(m.tx, id);
-    await ambient(type, {});
   }
 });
 
@@ -304,12 +323,11 @@ async function setAssignees(m: Mutation, card: { id: string; boardId: string }, 
   const removed = before.filter((person) => !people.some((row) => row.id === person.id));
   if (removed.length) {
     await m.tx.delete(t.assignees).where(and(eq(t.assignees.cardId, card.id), inArray(t.assignees.userId, removed.map((person) => person.id))));
-    await m.activity(card, "card.unassigned", { names: removed.map((person) => person.name) });
+    await m.activity(card, "card.unassigned", { ids: removed.map((person) => person.id), names: removed.map((person) => person.name) });
   }
   if (added.length) {
     await m.tx.insert(t.assignees).values(added.map((person) => ({ workspaceId: m.ctx.workspaceId, cardId: card.id, userId: person.id })));
-    await m.activity(card, "card.assigned", { names: added.map((person) => person.name) });
-    await m.notify(added.map((person) => person.id), card, "assigned", {});
+    await m.activity(card, "card.assigned", { ids: added.map((person) => person.id), names: added.map((person) => person.name) });
   }
 }
 
@@ -334,14 +352,12 @@ export const moveCard = (ctx: Ctx, id: string, input: { columnId: string; before
     m.touch("card", card.boardId, id);
     return { version: card.version + 1, was };
   }
-  const data = { from: from.id, to: to.id, fromName: from.name, toName: to.name, toKind: to.kind };
-  const type = to.kind === "done" && from.kind !== "done" ? "card.completed" : from.kind !== "normal" && to.kind === "normal" ? "card.reopened" : "card.moved";
-  await m.activity(card, type, data, {
+  const data = { from: from.id, to: to.id, fromName: from.name, toName: to.name, fromKind: from.kind, toKind: to.kind };
+  await m.activity(card, moveType(from.kind, to.kind), data, {
     boardId: to.boardId, columnId: to.id, position, lastMovedAt: new Date(),
     completedAt: to.kind === "done" ? card.completedAt ?? new Date() : null,
   });
   if (to.boardId !== card.boardId) m.touch("card", to.boardId, id);
-  await m.notify(await m.audience(id), { id, boardId: to.boardId }, type === "card.completed" ? "completed" : "moved", data);
   if (to.kind !== "normal") await cancelReminders(m.tx, id);
   return { version: card.version + 1, was };
 });
@@ -360,7 +376,7 @@ export const addSubtask = (ctx: Ctx, cardId: string, { id, title }: { id?: strin
   if (await already(m.tx, t.subtasks, ctx.workspaceId, id)) return { id: id! };
   const rows = await m.tx.select({ id: t.subtasks.id, position: t.subtasks.position }).from(t.subtasks).where(eq(t.subtasks.cardId, cardId)).orderBy(asc(t.subtasks.position));
   const [subtask] = await m.tx.insert(t.subtasks).values({ id, workspaceId: ctx.workspaceId, cardId, title, position: positionBefore(rows, null) }).returning({ id: t.subtasks.id });
-  await m.activity(card, "subtask.added", { title });
+  await m.activity(card, "subtask.added", { id: subtask.id, title });
   return subtask;
 });
 
@@ -379,14 +395,19 @@ export const updateSubtask = (ctx: Ctx, cardId: string, id: string, patch: { tit
     if (patch.beforeId !== undefined) set.position = positionBefore(rows.filter((row) => row.id !== id), patch.beforeId);
     if (!Object.keys(set).length) return;
     await m.tx.update(t.subtasks).set(set).where(eq(t.subtasks.id, id));
-    if (patch.done !== undefined && patch.done !== !!subtask.doneAt) await m.activity(card, patch.done ? "subtask.done" : "subtask.undone", { title: patch.title ?? subtask.title });
+    if (patch.done !== undefined && patch.done !== !!subtask.doneAt) await m.activity(card, patch.done ? "subtask.done" : "subtask.undone", { id, title: patch.title ?? subtask.title });
     else m.touch("card", card.boardId, cardId);
-    if (patch.assigneeId && patch.assigneeId !== subtask.assigneeId) await m.notify([patch.assigneeId], card, "assigned", { excerpt: subtask.title });
+    if (patch.assigneeId !== undefined && patch.assigneeId !== subtask.assigneeId) {
+      const people = patch.assigneeId ? await assertMembers(m, [patch.assigneeId]) : [];
+      await m.activity(card, "card.assigned", { subtaskId: id, title: patch.title ?? subtask.title, was: subtask.assigneeId, ids: people.map((person) => person.id), names: people.map((person) => person.name) });
+    }
   });
 
 export const deleteSubtask = (ctx: Ctx, cardId: string, id: string) => mutate(ctx, async (m) => {
   const card = await own(m, cardId);
   found((await m.tx.delete(t.subtasks).where(and(eq(t.subtasks.cardId, cardId), eq(t.subtasks.id, id))).returning({ id: t.subtasks.id }))[0]);
+  // Added and deleted in one go: it was never there.
+  await m.correct(cardId, id, (step) => (step.data.id === id || step.data.subtaskId === id ? null : step));
   m.touch("card", card.boardId, cardId);
 });
 
@@ -410,10 +431,8 @@ export async function addComment(ctx: Ctx, cardId: string, body: string, options
       id: options.id, workspaceId: ctx.workspaceId, cardId, body, mentions, authorId: options.ai ? null : ctx.userId, isAi: !!options.ai,
     }).returning({ id: t.comments.id });
     const data = { commentId: comment.id, excerpt: excerpt(body) };
-    await m.activity(card, "comment.added", data);
     if (mentions.length) await m.tx.insert(t.watchers).values(mentions.map((userId) => ({ workspaceId: ctx.workspaceId, cardId, userId }))).onConflictDoNothing();
-    await m.notify(mentions, card, "mentioned", data, `mention:${comment.id}`);
-    await m.notify((await m.audience(cardId)).filter((userId) => !mentions.includes(userId)), card, "commented", data);
+    await m.activity(card, "comment.added", { ...data, mentions });
     return { ...comment, asksAssistant: !options.ai && body.includes("](panok)") };
   });
 }
@@ -426,12 +445,15 @@ export const updateComment = (ctx: Ctx, cardId: string, id: string, body: string
   const mentions = await mentioned(m, body);
   await m.tx.update(t.comments).set({ body, mentions, editedAt: new Date() }).where(mine);
   const data = { commentId: id, excerpt: excerpt(body) };
-  await m.tx.update(t.activities).set({ data }).where(and(eq(t.activities.cardId, cardId), sql`${t.activities.data}->>'commentId' = ${id}`));
+  const open = await m.correct(cardId, id, (step) => (step.data.commentId === id ? { ...step, data: { ...data, mentions } } : step), "comment.added");
   // Someone named only now is told now; whoever was already named is not told twice.
   const added = mentions.filter((userId) => !comment.mentions.includes(userId));
   if (added.length) {
     await m.tx.insert(t.watchers).values(added.map((userId) => ({ workspaceId: ctx.workspaceId, cardId, userId }))).onConflictDoNothing();
-    await m.notify(added, card, "mentioned", data, `mention:${id}`);
+    if (!open) {
+      const told = await m.tx.select({ userId: t.notifications.userId }).from(t.notifications).where(and(eq(t.notifications.cardId, cardId), eq(t.notifications.type, "mentioned"), sql`${t.notifications.data}->>'commentId' = ${id}`));
+      await m.notify(added.filter((userId) => !told.some((row) => row.userId === userId)), card, "mentioned", data, `mention:${id}`);
+    }
   }
   m.touch("card", card.boardId, cardId);
 });
@@ -447,8 +469,15 @@ export async function eraseComment(m: Mutation, cardId: string, id: string) {
   const card = await own(m, cardId);
   found((await m.tx.delete(t.comments).where(and(eq(t.comments.cardId, cardId), eq(t.comments.id, id))).returning({ id: t.comments.id }))[0]);
   // The words must not live on in the history or in someone's notifications.
-  await m.tx.update(t.activities).set({ data: {}, type: "comment.removed" }).where(and(eq(t.activities.cardId, cardId), sql`${t.activities.data}->>'commentId' = ${id}`));
-  await m.tx.delete(t.notifications).where(and(eq(t.notifications.cardId, cardId), sql`${t.notifications.data}->>'commentId' = ${id}`));
+  await m.correct(cardId, id, (step) => (step.data.commentId === id ? null : step), "comment.removed");
+  const about = and(eq(t.notifications.cardId, cardId), sql`${t.notifications.data}::text like ${`%${id}%`}`);
+  await m.tx.delete(t.notifications).where(and(about, inArray(t.notifications.type, ["commented", "mentioned"])));
+  // One that tells of more than the comment stays, without the words.
+  for (const { id: noteId, data } of await m.tx.select({ id: t.notifications.id, data: t.notifications.data }).from(t.notifications).where(about)) {
+    const { also, commentId, excerpt, ...rest } = data as Record<string, any>;
+    const others = ((also ?? []) as Step[]).filter((step) => step.data.commentId !== id);
+    await m.tx.update(t.notifications).set({ data: { ...rest, ...(commentId === id ? {} : { commentId, excerpt }), ...(others.length ? { also: others } : {}) } }).where(eq(t.notifications.id, noteId));
+  }
   m.touch("card", card.boardId, cardId);
 }
 
@@ -456,8 +485,9 @@ export async function eraseComment(m: Mutation, cardId: string, id: string) {
 export async function home(ctx: Ctx, timeZone: string) {
   const mine = { assigneeIds: [ctx.userId], status: "open" as const, timeZone };
   const followed = { watcherId: ctx.userId, status: "open" as const, timeZone };
-  const [open, assigned, overdue, unassigned, stale, following, recent] = await Promise.all([
+  const [open, done, assigned, overdue, unassigned, stale, following, recent] = await Promise.all([
     listCards(ctx, { status: "open", timeZone, sort: "due", limit: 200 }),
+    listCards(ctx, { status: "done", timeZone, sort: "completed", limit: 60 }),
     listCards(ctx, { ...mine, sort: "due", limit: 200 }),
     listCards(ctx, { ...followed, due: "overdue", sort: "due", limit: 20 }),
     listCards(ctx, { ...followed, assigneeIds: ["none"], sort: "created", limit: 20 }),
@@ -465,6 +495,6 @@ export async function home(ctx: Ctx, timeZone: string) {
     listCards(ctx, { ...followed, sort: "activity", limit: 60 }),
     listActivity(ctx, { limit: 30 }),
   ]);
-  /** `open`: everybody's open jobs, the first 200 by date. */
-  return { open: open.cards, openTotal: open.total, assigned: assigned.cards, overdue: overdue.cards, unassigned: unassigned.cards, stale: stale.cards, following: following.cards, recent };
+  /** `open`: everybody's open jobs, the first 200 by date. `done`: everybody's finished ones, the last 60. */
+  return { open: open.cards, openTotal: open.total, done: done.cards, doneTotal: done.total, assigned: assigned.cards, overdue: overdue.cards, unassigned: unassigned.cards, stale: stale.cards, following: following.cards, recent };
 }

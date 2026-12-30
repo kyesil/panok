@@ -13,9 +13,14 @@ export function useOpenNotification() {
   const [, navigate] = useLocation();
   const { open } = useOpenCard();
   // The card itself marks its notifications as read, once it is really on screen.
+  const markRead = useMarkRead();
   return useCallback((item: Notification) => {
-    if (item.workspaceId === id) open(item.cardId); else navigate(`/w/${item.workspaceId}/c/${item.cardId}`);
-  }, [id, open, navigate]);
+    if (!item.cardId) {
+      markRead({ ids: [item.id] });
+      const { about, period, from, to } = item.data;
+      navigate(`/w/${item.workspaceId}/profile/summaries?${new URLSearchParams({ about, period, from, to })}`);
+    } else if (item.workspaceId === id) open(item.cardId); else navigate(`/w/${item.workspaceId}/c/${item.cardId}`);
+  }, [id, open, navigate, markRead]);
 }
 
 export function InboxView() {
@@ -48,7 +53,7 @@ export function InboxView() {
                 {item.actorId ? <Avatar id={item.actorId} name={item.actor ?? "?"} size={32} /> : <img src="/mark.png" alt="" className="size-8 shrink-0" />}
                 <span className="min-w-0 flex-1">
                   <span className={`block text-sm ${item.readAt ? "" : "font-semibold"}`}>{describeNotification(locale, item.type, { ...item.data, actor: item.actor })}</span>
-                  <span className="block truncate text-sm text-muted">{item.cardTitle}{item.workspaceId === id ? ` · ${item.boardName}` : ` · ${item.workspaceName}`}</span>
+                  <span className="block truncate text-sm text-muted">{[item.cardTitle, item.workspaceId === id && item.boardName ? item.boardName : item.workspaceName].filter(Boolean).join(" · ")}</span>
                   {item.data.excerpt && <span className="mt-1 line-clamp-2 block text-sm">“{item.data.excerpt}”</span>}
                 </span>
                 <span className="flex shrink-0 items-center gap-2 text-xs text-muted"><time dateTime={item.createdAt}>{ago(locale, item.createdAt)}</time>{!item.readAt && <span className="size-2 rounded-full bg-primary"><span className="sr-only">{s.unreadOnly}</span></span>}</span>

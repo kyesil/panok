@@ -8,22 +8,26 @@ import '../core/theme.dart';
 import 'common.dart';
 import 'filter.dart';
 import 'home.dart';
+import 'notify_settings.dart';
+import 'summaries.dart';
 
-/// Someone's own page: their cards, what happened on the cards they follow, what they did, and where they are signed in.
+/// Someone's own page: their cards, what happened on the cards they follow, what they did, what it came to, what they want to hear of, and where they are signed in.
 class ProfileScreen extends StatelessWidget {
-  const ProfileScreen({super.key, this.start = 0});
-  static const devices = 3;
+  const ProfileScreen({super.key, this.start = 0, this.summary = const {}});
+  static const summaries = 3, notifications = 4, devices = 5;
   final int start;
+  /// Which summary to begin with.
+  final Map<String, String> summary;
   @override
-  Widget build(BuildContext context) => DefaultTabController(length: 4, initialIndex: start, child: Scaffold(
+  Widget build(BuildContext context) => DefaultTabController(length: 6, initialIndex: start, child: Scaffold(
     appBar: AppBar(
       title: Text(t('profile')),
       bottom: TabBar(
         isScrollable: true, tabAlignment: TabAlignment.start, dividerColor: context.shades.line, labelStyle: context.type.titleSmall, unselectedLabelStyle: context.type.titleSmall, unselectedLabelColor: context.shades.muted,
-        tabs: [for (final name in [t('myCards'), t('followedEvents'), t('myActions'), t('devices')]) Tab(text: name)],
+        tabs: [for (final name in [t('myCards'), t('followedEvents'), t('myActions'), t('summaries'), t('notifications'), t('devices')]) Tab(text: name)],
       ),
     ),
-    body: const TabBarView(children: [_MyCards(), _Happened('followed'), _Happened('mine'), _Devices()]),
+    body: TabBarView(children: [const _MyCards(), const _Happened('followed'), const _Happened('mine'), Summaries(asked: summary), const NotifySettings(), const _Devices()]),
   ));
 }
 

@@ -1,11 +1,12 @@
 import { QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, Building2, CalendarDays, Check, ChevronDown, ChevronsUpDown, FolderOpen, House, Layers, LayoutGrid, LogOut, Plus, Search, Settings, ShieldCheck, Sparkles, User, type IconNode } from "lucide";
+import { Bell, Building2, CalendarDays, Check, ChevronDown, ChevronsUpDown, FolderOpen, History, House, Layers, LayoutGrid, LogOut, Plus, Search, Settings, ShieldCheck, Sparkles, User, type IconNode } from "lucide";
 import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, Redirect, Route, Router, Switch, useLocation, useRoute } from "wouter";
 import { localeOf } from "../lib/describe";
 import { api, ApiError, get, type CardDetail, type Workspace } from "./api";
 import { CardDialog } from "./card/dialog";
 import { NewCard } from "./card/create";
+import { StatusHost } from "./card/status";
 import { deviceLocale, errorText, LocaleProvider, MeProvider, queryClient, useMe, useMeQuery, useNotifications, useOpenCard, usePath, useS, useSend, useWs, WsProvider } from "./data";
 import { Avatar, Bone, Dialog, DialogHead, Empty, Field, Icon, IconButton, Logo, MenuItem, MenuLine, MenuTitle, Popover, Swatches } from "./parts/base";
 import { Toasts } from "./parts/toast";
@@ -14,6 +15,7 @@ import { BoardView } from "./views/board";
 import { CalendarView } from "./views/calendar";
 import { CardsView } from "./views/cards";
 import { ShellContext, Head, type Shell } from "./views/head";
+import { EventsView } from "./views/events";
 import { HomeView } from "./views/home";
 import { FilesView } from "./views/files";
 import { InboxView } from "./views/inbox";
@@ -95,7 +97,7 @@ function Frame() {
       <a href="#main" className="btn btn-primary btn-sm fixed top-2 left-2 z-50 -translate-y-16 focus:translate-y-0">{s.home}</a>
       <div className="flex h-dvh">
         <Sidebar onSearch={shell.search} onNewBoard={() => setLayer({ kind: "board" })} onNewWorkspace={() => setLayer({ kind: "workspace" })} />
-        <main id="main" tabIndex={-1} className="flex min-w-0 flex-1 flex-col overflow-y-auto outline-none max-md:pb-[calc(3.75rem+env(safe-area-inset-bottom))]">
+        <main id="main" tabIndex={-1} className="relative flex min-w-0 flex-1 flex-col overflow-y-auto outline-none max-md:pb-[calc(3.75rem+env(safe-area-inset-bottom))]">
           <Switch>
             <Route path={`/w/${id}`}><HomeView /></Route>
             <Route path={`/w/${id}/b/:id`}>{(params) => <BoardView key={params.id} id={params.id} />}</Route>
@@ -105,6 +107,7 @@ function Frame() {
             <Route path={`/w/${id}/files`}><FilesView /></Route>
             <Route path={`/w/${id}/ask/:talk?`}>{(params) => <AskView talk={params.talk} />}</Route>
             <Route path={`/w/${id}/inbox`}><InboxView /></Route>
+            <Route path={`/w/${id}/events`}><EventsView /></Route>
             <Route path={`/w/${id}/organizations/:org?`}>{(params) => <OrganizationsView id={params.org} />}</Route>
             <Route path={`/w/${id}/profile/:section?`}>{(params) => <ProfileView section={params.section} />}</Route>
             <Route path={`/w/${id}/settings/profile`}><Redirect to={`/w/${id}/profile/details`} replace /></Route>
@@ -117,6 +120,7 @@ function Frame() {
       </div>
       <Tabs />
       {cardId && <CardDialog key={cardId} id={cardId} />}
+      <StatusHost />
       {layer?.kind === "search" && <SearchDialog onClose={close} />}
       {layer?.kind === "card" && <NewCard boardId={board?.id} day={layer.day} organizationId={layer.organizationId} onClose={close} />}
       {layer?.kind === "board" && <NewBoard onClose={close} />}
@@ -163,6 +167,7 @@ function Sidebar({ onSearch, onNewBoard, onNewWorkspace }: { onSearch: () => voi
       <button type="button" onClick={onSearch} className="mb-1 flex h-9 items-center gap-2.5 rounded-field px-2.5 text-sm text-muted hover:bg-base-content/[.05]"><Icon of={Search} /><span className="flex-1 text-left">{s.searchShort}</span><kbd className="font-sans text-xs">Ctrl K</kbd></button>
       <Item exact href={path()} icon={<Icon of={House} />}>{s.home}</Item>
       <Item href={path("/inbox")} icon={<Icon of={Bell} />} count={news?.unread}>{s.inbox}</Item>
+      <Item href={path("/events")} icon={<Icon of={History} />}>{s.events}</Item>
       <Item href={path("/ask")} icon={<Icon of={Sparkles} />}>{s.askPanok}</Item>
       <Item href={path("/cards")} icon={<Icon of={Layers} />}>{s.cards}</Item>
       <Item href={path("/files")} icon={<Icon of={FolderOpen} />}>{s.files}</Item>
@@ -204,8 +209,9 @@ function AccountMenu({ onNewWorkspace }: { onNewWorkspace: () => void }) {
   const { data: news } = useNotifications();
   const go = (close: () => void, to: string) => () => { close(); navigate(path(to)); };
   return (<span className="flex items-center">
-    <Link href={path("/inbox")} aria-label={news?.unread ? `${s.inbox}: ${news.unread}` : s.inbox} className="relative grid size-11 place-items-center rounded-full"><Icon of={Bell} size={21} />{!!news?.unread && <span className="tabular absolute top-1 left-[calc(50%+.1rem)] rounded-full bg-primary px-1.5 text-[.68rem] leading-4 font-semibold text-primary-content">{news.unread > 99 ? "99+" : news.unread}</span>}</Link>
-    <Popover align="end" label={s.account} button={(props) => <button type="button" className="grid size-11 place-items-center rounded-full" aria-label={s.account} {...props}><Avatar id={user.id} name={user.name} size={30} /></button>}>
+    <Link href={path("/events")} aria-label={s.events} title={s.events} className="grid h-11 w-9 place-items-center rounded-full"><Icon of={History} size={21} /></Link>
+    <Link href={path("/inbox")} aria-label={news?.unread ? `${s.inbox}: ${news.unread}` : s.inbox} className="relative grid h-11 w-9 place-items-center rounded-full"><Icon of={Bell} size={21} />{!!news?.unread && <span className="tabular absolute top-1 left-[calc(50%+.1rem)] rounded-full bg-primary px-1.5 text-[.68rem] leading-4 font-semibold text-primary-content">{news.unread > 99 ? "99+" : news.unread}</span>}</Link>
+    <Popover align="end" label={s.account} button={(props) => <button type="button" className="grid h-11 w-10 place-items-center rounded-full" aria-label={s.account} {...props}><Avatar id={user.id} name={user.name} size={30} /></button>}>
       {(close) => <><Workspaces close={close} onNew={onNewWorkspace} /><MenuLine />
         <MenuItem icon={<Icon of={Building2} />} onClick={go(close, "/organizations")}>{s.organizations}</MenuItem>
         <MenuItem icon={<Icon of={User} />} onClick={go(close, "/profile")}>{s.profile}</MenuItem><MenuItem icon={<Icon of={Settings} />} onClick={go(close, "/settings")}>{s.settings}</MenuItem>{user.isAdmin && <MenuItem icon={<Icon of={ShieldCheck} />} onClick={go(close, "/admin")}>{s.admin}</MenuItem>}<MenuLine /><MenuItem icon={<Icon of={LogOut} />} onClick={() => void signOut()}>{s.signOut}</MenuItem></>}

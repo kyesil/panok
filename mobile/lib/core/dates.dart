@@ -58,6 +58,7 @@ String describeActivity(String type, Json d) {
     'card.organization' => d['name'] == null ? (tr ? 'kurumu kaldırdı' : 'removed the institution') : (tr ? 'kurumu ${d['name']} yaptı' : 'set the institution to ${d['name']}'),
     'card.archived' => tr ? 'kartı arşivledi' : 'archived the card',
     'card.restored' => tr ? 'kartı arşivden çıkardı' : 'restored the card',
+    'card.assigned' when d['subtaskId'] != null => tr ? 'alt görevi atadı: ${d['title']} ($people)' : 'assigned a subtask: ${d['title']} ($people)',
     'card.assigned' => tr ? 'atadı: $people' : 'assigned $people',
     'card.unassigned' => tr ? 'atamayı kaldırdı: $people' : 'unassigned $people',
     'subtask.added' => tr ? 'alt görev ekledi: ${d['title']}' : 'added a subtask: ${d['title']}',
@@ -71,8 +72,34 @@ String describeActivity(String type, Json d) {
   };
 }
 
+/// What someone looks for in the history, and which steps answer to it. Mirrors web/src/lib/steps.ts.
+const eventKinds = {
+  'created': ['card.created'], 'moved': ['card.moved', 'card.completed', 'card.reopened'], 'comment': ['comment.added', 'comment.removed'], 'people': ['card.assigned', 'card.unassigned'],
+  'subtask': ['subtask.added', 'subtask.done', 'subtask.undone'], 'file': ['file.added', 'file.removed'],
+  'card': ['card.renamed', 'card.described', 'card.due', 'card.organization', 'card.archived', 'card.restored'],
+};
+
+/// What one line of history holds: what it is called, and what the same person did along with it. Mirrors web/src/lib/steps.ts.
+typedef Step = ({String type, Json data});
+List<Step> stepsOf(String type, Json data) => [
+  (type: type, data: data),
+  for (final step in (data['also'] as List?) ?? const []) (type: '${step['type']}', data: (step['data'] as Map).cast<String, dynamic>()),
+];
+List<String> _few(Iterable<String> phrases) { final all = {...phrases}.toList(); return all.length > 5 ? [...all.take(4), turkish ? '${all.length - 4} değişiklik daha' : '${all.length - 4} more changes'] : all; }
+String _spoken(Step step) => step.type == 'comment.added' ? '“${describeActivity(step.type, step.data)}”' : describeActivity(step.type, step.data);
+
+/// A whole line of history, without the actor. What was written stands in quotes.
+String describeLine(String type, Json d) => _few(stepsOf(type, d).map(_spoken)).join(', ');
+
 /// The same with the card named in the sentence: what stands before and after its name, so the name can be set apart. Mirrors describeOnCard in web/src/lib/describe.ts.
 (String, String) describeOnCard(String type, Json d) {
+  final [first, ...rest] = stepsOf(type, d);
+  final (before, after) = _onCard(first.type, first.data);
+  if (rest.isEmpty) return (before, after);
+  final more = _few(rest.map(_spoken)).join(', ');
+  return (before, after.isEmpty ? 'and $more' : '$after, $more');
+}
+(String, String) _onCard(String type, Json d) {
   final people = (d['names'] as List?)?.join(', ') ?? '', tr = turkish, when = d['dueAt'] == null ? '' : _when(d['dueAt'], d['hasTime']), move = '${d['fromName']} → ${d['toName']}';
   return switch (type) {
     'card.created' => tr ? ('', 'kartını oluşturdu') : ('created', ''),
@@ -85,6 +112,7 @@ String describeActivity(String type, Json d) {
     'card.organization' => d['name'] == null ? (tr ? ('', 'kartının kurumunu kaldırdı') : ('removed the institution of', '')) : (tr ? ('', 'kartının kurumunu ${d['name']} yaptı') : ('set the institution of', 'to ${d['name']}')),
     'card.archived' => tr ? ('', 'kartını arşivledi') : ('archived', ''),
     'card.restored' => tr ? ('', 'kartını arşivden çıkardı') : ('restored', ''),
+    'card.assigned' when d['subtaskId'] != null => tr ? ('', 'kartında alt görevi atadı: ${d['title']} ($people)') : ('assigned a subtask of', '– ${d['title']} ($people)'),
     'card.assigned' => tr ? ('', 'kartına atadı: $people') : ('assigned $people to', ''),
     'card.unassigned' => tr ? ('', 'kartından atamayı kaldırdı: $people') : ('unassigned $people from', ''),
     'subtask.added' => tr ? ('', 'kartına alt görev ekledi: ${d['title']}') : ('added a subtask to', '– ${d['title']}'),
@@ -113,7 +141,13 @@ String brief(String markdown, [int max = 240]) {
   return text.length > max ? '${text.substring(0, max - 1).trimRight()}…' : text;
 }
 
+/// A notification, actor included. What was written is not in it; it comes along as `excerpt`.
 String describeNotice(String type, Json d) {
+  final said = turkish ? 'yorum yazdı' : 'commented', told = type == 'commented' || type == 'mentioned';
+  final rest = stepsOf(type, d).skip(1).map((step) => step.type == 'comment.added' ? said : describeActivity(step.type, step.data));
+  return [_news(type, d), ..._few(rest.where((text) => !told || text != said))].join(', ');
+}
+String _news(String type, Json d) {
   final who = '${d['actor'] ?? 'Panok'}';
   final tr = turkish;
   return switch (type) {
@@ -124,6 +158,7 @@ String describeNotice(String type, Json d) {
     'completed' => tr ? '$who işi bitirdi' : '$who finished the job',
     'updated' => '$who ${describeActivity('${d['activity']}', d)}',
     'reminder' => '${tr ? 'Hatırlatma' : 'Reminder'}: ${_when(d['dueAt'], d['hasTime'])}',
+    'summary' => tr ? '${d['title']} hazır' : '${d['title']} is ready',
     _ => who,
   };
 }

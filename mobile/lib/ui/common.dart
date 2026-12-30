@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/api.dart';
@@ -12,6 +13,7 @@ import '../core/models.dart';
 import '../core/session.dart';
 import '../core/theme.dart';
 import 'card.dart';
+import 'status.dart';
 
 final accounts = Accounts();
 final navigator = GlobalKey<NavigatorState>();
@@ -45,12 +47,12 @@ Future<T?> attempt<T extends Object>(Future<T?> Function() work) async {
 }
 Future<dynamic> send(String method, String path, [Object? body]) => attempt<Object>(() async => await session.send(method, path, body) as Object? ?? true);
 
-Future<bool> confirm(BuildContext context, {required String title, String? text, required String action, bool danger = true}) async => await showDialog<bool>(
+Future<bool> confirm(BuildContext context, {required String title, String? text, required String action, String? stay, bool danger = true}) async => await showDialog<bool>(
   context: context,
   builder: (context) => AlertDialog(
     title: Text(title), content: text == null ? null : Text(text),
     actions: [
-      TextButton(onPressed: () => Navigator.pop(context, false), child: Text(t('cancel'))),
+      TextButton(onPressed: () => Navigator.pop(context, false), child: Text(stay ?? t('cancel'))),
       FilledButton(onPressed: () => Navigator.pop(context, true), style: danger ? FilledButton.styleFrom(backgroundColor: context.colors.error, foregroundColor: context.colors.onError) : null, child: Text(action)),
     ],
   ),
@@ -70,8 +72,8 @@ Future<String?> askText(BuildContext context, {required String title, String sta
   return value == null || value.trim().isEmpty ? null : value.trim();
 }
 
-Future<T?> sheet<T>(BuildContext context, {required String title, required WidgetBuilder builder, bool tall = false}) => showModalBottomSheet<T>(
-  context: context, isScrollControlled: true, useSafeArea: true,
+Future<T?> sheet<T>(BuildContext context, {required String title, required WidgetBuilder builder, bool tall = false, /** Off where a swipe would take away something typed. */ bool drag = true}) => showModalBottomSheet<T>(
+  context: context, enableDrag: drag, isScrollControlled: true, useSafeArea: true,
   builder: (context) => Padding(
     padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
     child: ConstrainedBox(
@@ -165,7 +167,7 @@ class _WatchState extends State<Watch> {
     final data = _item.data ?? (_item.error == null ? _last : null);
     if (data != null) { _last = data; return widget.builder(context, data, _item); }
     // Parts that came later: a server of one's own may not have them yet.
-    if (_item.error?.status == 404 && RegExp(r'/(files\?.*|ai/talks)$').hasMatch(widget.path)) return Empty(t('serverTooOld'));
+    if (_item.error?.status == 404 && RegExp(r'/(files\?.*|ai/talks|summaries|events\?.*)$').hasMatch(widget.path)) return Empty(t('serverTooOld'));
     if (_item.error != null) return Empty(errorText(_item.error!), action: t('retry'), onAction: _item.refresh);
     return widget.waiting ?? const Bones();
   }
@@ -347,33 +349,11 @@ class Counts extends StatelessWidget {
   }
 }
 
-/// The ring on every card: finish it, or bring it back to the last working column.
-class DoneRing extends StatelessWidget {
-  const DoneRing(this.card, {super.key});
-  final CardData card;
-  @override
-  Widget build(BuildContext context) {
-    final kind = ws.column(card.columnId)?.kind, done = kind == 'done';
-    final color = done ? context.shades.success : context.shades.muted;
-    return Semantics(
-      button: true, checked: done, label: '${kind == 'normal' ? t('complete') : t('reopen')}: ${card.title}', excludeSemantics: true, onTap: () => toggleDone(card),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque, onTap: () => toggleDone(card),
-        child: SizedBox(width: 40, height: 34, child: Center(child: AnimatedContainer(
-          duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 180), curve: Curves.easeOutCubic,
-          width: 21, height: 21, decoration: BoxDecoration(shape: BoxShape.circle, color: done ? color : Colors.transparent, border: Border.all(color: color, width: 1.6)),
-          child: done ? Icon(LucideIcons.check, size: 13, color: context.colors.surface) : kind == 'cancelled' ? Icon(LucideIcons.minus, size: 13, color: color) : null,
-        ))),
-      ),
-    );
-  }
-}
-
 String lastState(CardData card) {
   final last = card.lastActivity;
   if (last == null) return ago(card.lastActivityAt);
-  final what = describeActivity(last['type'], (last['data'] as Map).cast<String, dynamic>());
-  return '${'${last['actor'] ?? 'Panok'}'.split(' ').first} ${last['type'] == 'comment.added' ? '“$what”' : what} · ${ago(card.lastActivityAt)}';
+  final what = describeLine(last['type'], (last['data'] as Map).cast<String, dynamic>());
+  return '${'${last['actor'] ?? 'Panok'}'.split(' ').first} $what · ${ago(card.lastActivityAt)}';
 }
 
 /// Whom it is for: the institution, the person there, or either alone.
@@ -390,29 +370,29 @@ class CardRow extends StatelessWidget {
   final VoidCallback? onOpen;
   @override
   Widget build(BuildContext context) {
-    final organization = ws.organization(card.organizationId), contact = ws.contact(card.contactId);
-    final phone = contact?.phone ?? organization?.phone, whose = forWhom(card);
+    final whose = forWhom(card);
     final people = [for (final id in card.assigneeIds) ?ws.member(id)?.name.split(' ').first], who = people.isEmpty ? null : people.length == 1 ? people.first : '${people.first} +${people.length - 1}';
-    Widget action(IconData icon, String label, VoidCallback run) => IconButton(onPressed: run, tooltip: label, icon: Icon(icon, size: 19, color: context.shades.muted), constraints: const BoxConstraints(minWidth: 44, minHeight: 36), padding: EdgeInsets.zero, style: IconButton.styleFrom(minimumSize: const Size(44, 36), tapTargetSize: MaterialTapTargetSize.shrinkWrap));
+    // Only when it has something to say: a line of its own is not worth an empty card.
+    final foot = card.dueAt != null || who != null || card.subtasksTotal > 0 || card.commentCount > 0 || card.fileCount > 0;
     return InkWell(
       onTap: () { onOpen?.call(); openCard(card.id); },
-      child: Padding(padding: const EdgeInsets.fromLTRB(2, 2, 2, 2), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        DoneRing(card),
+      child: Stack(children: [Padding(padding: const EdgeInsets.fromLTRB(2, 2, 2, 7), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        CardSign(card),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Padding(padding: const EdgeInsets.only(top: 7, right: 4), child: Text(card.title, style: context.type.titleSmall!.copyWith(fontWeight: FontWeight.w500))),
+          Padding(padding: const EdgeInsets.only(top: 7, right: 42), child: Text(card.title, style: context.type.titleSmall!.copyWith(fontWeight: FontWeight.w500))),
           if (column || whose != null) Padding(padding: const EdgeInsets.only(top: 3, right: 4), child: Wrap(spacing: 4, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
             if (column) ColumnChip(card, board: board),
             if (whose != null) Text(whose, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.type.labelMedium),
           ])),
-          Padding(padding: const EdgeInsets.only(top: 3, right: 4), child: Text(lastState(card), maxLines: 1, overflow: TextOverflow.ellipsis, style: context.type.bodySmall)),
-          Row(children: [
-            Expanded(child: Wrap(spacing: 5, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [DueChip(card), if (who != null) Text(who, style: context.type.labelMedium), Counts(card)])),
-            if (phone != null) action(LucideIcons.phone, '${t('call')}: ${contact?.name ?? organization?.name}', () => call(phone)),
-            if (organization != null && organization.hasPlace) action(LucideIcons.mapPin, '${t('directions')}: ${organization.name}', () => directions(organization)),
-            action(LucideIcons.arrowRightLeft, '${t('move')}: ${card.title}', () => chooseColumn(context, card)),
-          ]),
+          Padding(padding: const EdgeInsets.only(top: 3, right: 4), child: Row(children: [
+            Flexible(child: Text(lastState(card), maxLines: 1, overflow: TextOverflow.ellipsis, style: context.type.bodySmall)),
+            if (card.hasDescription) Padding(padding: const EdgeInsets.only(left: 5), child: Icon(LucideIcons.textAlignStart, size: 14, color: context.shades.muted)),
+          ])),
+          if (foot) Padding(padding: const EdgeInsets.only(top: 4, right: 4), child: Wrap(spacing: 5, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [if (card.dueAt != null) DueChip(card), if (who != null) Text(who, style: context.type.labelMedium), Counts(card, text: false)])),
         ])),
       ])),
+        Positioned(top: 0, right: 0, child: IconButton(onPressed: () => cardMenu(context, card), tooltip: '${t('more')}: ${card.title}', icon: Icon(LucideIcons.ellipsis, size: 19, color: context.shades.muted), constraints: const BoxConstraints(minWidth: 44, minHeight: 40), padding: EdgeInsets.zero, style: IconButton.styleFrom(minimumSize: const Size(44, 40), tapTargetSize: MaterialTapTargetSize.shrinkWrap))),
+      ]),
     );
   }
 }
@@ -422,29 +402,61 @@ void openCard(String id) {
   navigator.currentState!.push(MaterialPageRoute<void>(settings: RouteSettings(name: '/c/$id'), builder: (_) => CardScreen(id)));
 }
 
-Future<void> chooseColumn(BuildContext context, CardData card) async {
-  final order = session.orderOf(card.columnId), at = order.indexOf(card.id);
-  // Wrapped, because "to the end" is null.
-  final place = await sheet<({String column, String? before})>(context, title: t('moveTo'), builder: (context) => Column(children: [
-    if (at >= 0 && order.length > 1) ...[
-      Padding(padding: const EdgeInsets.symmetric(horizontal: 6), child: Wrap(spacing: 4, runSpacing: 4, children: [
-        for (final (name, icon, before, can) in [
-          ('toTop', LucideIcons.arrowUpToLine, order.first, at > 0), ('moveUp', LucideIcons.arrowUp, at > 0 ? order[at - 1] : null, at > 0),
-          ('moveDown', LucideIcons.arrowDown, at + 2 < order.length ? order[at + 2] : null, at < order.length - 1), ('toBottom', LucideIcons.arrowDownToLine, null, at < order.length - 1),
-        ]) OutlinedButton.icon(onPressed: can ? () => Navigator.pop(context, (column: card.columnId, before: before)) : null, icon: Icon(icon, size: 18), label: Text(t(name))),
-      ])),
-      const SizedBox(height: 4),
-    ],
-    for (final board in [...ws.boards.where((board) => board.id == card.boardId), ...ws.boards.where((board) => board.id != card.boardId)]) ...[
-      if (ws.boards.length > 1) Heading(board.name),
-      for (final column in board.columns) ListTile(
-        minTileHeight: 48, enabled: column.id != card.columnId, onTap: () => Navigator.pop(context, (column: column.id, before: null)),
-        leading: Icon(column.kind == 'done' ? LucideIcons.circleCheck : column.kind == 'cancelled' ? LucideIcons.circleMinus : LucideIcons.circle, size: 19, color: context.hue(board.color).dot),
-        title: Text(column.name), trailing: column.id == card.columnId ? const Icon(LucideIcons.check, size: 18) : null,
-      ),
-    ],
-  ]));
-  if (place != null) await moveCard(card, place.column, place.before);
+/// The way to a card for someone else, through the phone's own share sheet. A card kept only on this phone has none.
+Future<void> shareCard(BuildContext context, CardData card) async {
+  final link = '${session.account.server.resolve('/ui/w/${ws.id}/c/${card.id}')}', box = context.findRenderObject() as RenderBox?;
+  try {
+    // An iPad wants to know where its bubble points.
+    await SharePlus.instance.share(ShareParams(text: '${card.title}\n$link', subject: card.title, sharePositionOrigin: box == null || !box.hasSize ? null : box.localToGlobal(Offset.zero) & box.size));
+  } catch (_) {
+    await Clipboard.setData(ClipboardData(text: link));
+    toast(t('copied'));
+  }
+}
+
+/// Behind the three dots of a line: what can be done without opening the card.
+/// [order] adds its place in the column, where that is on show.
+Future<void> cardMenu(BuildContext context, CardData card, {bool order = false}) {
+  final organization = ws.organization(card.organizationId), contact = ws.contact(card.contactId);
+  final phone = contact?.phone ?? organization?.phone, whom = contact?.phone != null ? contact!.name : organization?.name, watching = card.watcherIds.contains(session.userId);
+  final line = order ? session.orderOf(card.columnId) : const <String>[], at = line.indexOf(card.id);
+  return sheet<void>(context, title: card.title, builder: (inner) {
+    Widget item(IconData icon, String text, VoidCallback run, {String? under, Color? color}) => ListTile(leading: Icon(icon, size: 20, color: color), title: Text(text), subtitle: under == null ? null : Text(under, maxLines: 1, overflow: TextOverflow.ellipsis), onTap: () { Navigator.pop(inner); run(); });
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (!card.archived) ...[
+        Heading(t('status')),
+        for (final column in ws.board(card.boardId)?.columns ?? const <ColumnData>[]) _statusLine(context, inner, card, column),
+        const Divider(height: 9),
+      ],
+      if (phone != null) item(LucideIcons.phone, t('call'), () => call(phone), under: whom),
+      if (organization != null && organization.hasPlace) item(LucideIcons.mapPin, t('directions'), () => directions(organization), under: organization.name),
+      if (!onPhone) item(LucideIcons.share2, t('shareLink'), () { if (context.mounted) shareCard(context, card); }),
+      item(watching ? LucideIcons.eyeOff : LucideIcons.eye, t(watching ? 'unfollow' : 'follow'), () => patchCard(card, {'watching': !watching}, {'watcherIds': watching ? (card.watcherIds.toList()..remove(session.userId)) : [...card.watcherIds, session.userId]})),
+      if (card.archived) item(LucideIcons.archiveRestore, t('restore'), () => patchCard(card, {'archived': false}, {'archivedAt': null}))
+      else item(LucideIcons.archive, t('archive'), () async {
+        if (await patchCard(card, {'archived': true}, const {})) toast(t('archivedToast'), action: t('undo'), run: () => send('PATCH', '/cards/${card.id}', {'archived': false}));
+      }),
+      if (at >= 0 && line.length > 1) ...[
+        Heading(t('reorder')),
+        Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 10), child: Wrap(spacing: 4, runSpacing: 4, children: [
+          for (final (name, icon, before, can) in [
+            ('toTop', LucideIcons.arrowUpToLine, line.first, at > 0), ('moveUp', LucideIcons.arrowUp, at > 0 ? line[at - 1] : null, at > 0),
+            ('moveDown', LucideIcons.arrowDown, at + 2 < line.length ? line[at + 2] : null, at < line.length - 1), ('toBottom', LucideIcons.arrowDownToLine, null, at < line.length - 1),
+          ]) OutlinedButton.icon(onPressed: can ? () { Navigator.pop(inner); moveCard(card, card.columnId, before); } : null, icon: Icon(icon, size: 18), label: Text(t(name))),
+        ])),
+      ],
+    ]);
+  });
+}
+
+Widget _statusLine(BuildContext context, BuildContext inner, CardData card, ColumnData column) {
+  final here = column.id == card.columnId;
+  return ListTile(
+    dense: true, visualDensity: const VisualDensity(vertical: -1), selected: here, selectedColor: context.colors.onSurface, selectedTileColor: context.colors.onSurface.withValues(alpha: .06),
+    leading: StageDisc(card.boardId, column.id), title: Text(column.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.type.bodyLarge!.copyWith(fontWeight: here ? FontWeight.w600 : null)),
+    trailing: here ? Icon(LucideIcons.check, size: 18, color: context.colors.primary, semanticLabel: t('nowHere')) : null,
+    onTap: here ? null : () { Navigator.pop(inner); if (context.mounted) askStatus(context, card, column.id); },
+  );
 }
 
 /// Moves on screen at once, then on the server, and offers the way back.
@@ -460,13 +472,6 @@ Future<void> moveCard(CardData card, String columnId, String? beforeId) async {
     // Refused by the server when a colleague has touched the card since.
     if (await attempt<Object>(() async => await here.send('POST', '/cards/${card.id}/move', {...(result['was'] as Map).cast<String, dynamic>(), 'version': result['version']})) != null) toast(t('undone'));
   });
-}
-
-Future<void> toggleDone(CardData card) async {
-  final columns = ws.board(card.boardId)?.columns ?? [];
-  final finished = ws.column(card.columnId)?.kind != 'normal';
-  final target = finished ? columns.where((item) => item.kind == 'normal').lastOrNull : columns.where((item) => item.kind == 'done').firstOrNull;
-  if (target != null) await moveCard(card, target.id, session.firstIn(target.id));
 }
 
 Future<bool> patchCard(CardData card, Json changes, [Json? show]) async {

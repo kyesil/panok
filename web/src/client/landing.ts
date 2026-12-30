@@ -22,4 +22,8 @@ const update = () => {
 addEventListener("scroll", () => { if (!queued) { queued = true; requestAnimationFrame(update); } }, { passive: true });
 addEventListener("resize", update);
 update();
+
+// One film at a time.
+const films = [...document.querySelectorAll<HTMLVideoElement>("[data-film]")];
+for (const film of films) film.addEventListener("play", () => { for (const other of films) if (other !== film) other.pause(); });
 export {};

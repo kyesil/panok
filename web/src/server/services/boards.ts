@@ -98,7 +98,7 @@ export const deleteColumn = (ctx: Ctx, boardId: string, id: string, moveTo?: str
     const data = { from: from.id, to: target.id, fromName: from.name, toName: target.name, toKind: target.kind };
     for (const card of cards) {
       const position = positionBefore(existing, null);
-      await m.activity({ id: card.id, boardId }, "card.moved", data, { columnId: target.id, position, lastMovedAt: new Date() });
+      await m.activity({ id: card.id, boardId }, "card.moved", data, { columnId: target.id, position, lastMovedAt: new Date() }, { silent: true });
       existing = [...existing, { id: card.id, position }];
     }
     await syncCompletion(m.tx, target.id, target.kind);

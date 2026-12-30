@@ -51,7 +51,7 @@ export function CopyBox({ text }: { text: string }) {
   return <div className="flex items-center gap-1 rounded-field bg-base-100 py-1 pr-1 pl-3 outline-1 outline-line"><code className="min-w-0 flex-1 overflow-x-auto py-1 text-sm whitespace-nowrap [scrollbar-width:none]">{text}</code><IconButton of={Copy} label={s.copy} onClick={async () => { await navigator.clipboard.writeText(text); toast({ text: s.copied }); }} /></div>;
 }
 
-/** Name, looks, notifications, password: what someone sets for themselves. */
+/** Name, looks, password: what someone sets for themselves. */
 export function MyDetails() {
   const s = useS();
   const { user, blocked } = useMe();
@@ -63,7 +63,6 @@ export function MyDetails() {
   const [next, setNext] = useState("");
   const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState("");
-  const toggle = (key: string) => <input type="checkbox" className="toggle toggle-primary" checked={user.prefs[key] !== false} onChange={(event) => void setPrefs({ [key]: event.target.checked })} />;
   return (
     <>
       <Part title={s.myDetails}>
@@ -78,9 +77,6 @@ export function MyDetails() {
           <Line label={s.theme}><Segmented label={s.theme} value={(user.prefs.theme as "light" | "dark") ?? "system"} onChange={(theme: string) => void setPrefs({ theme: theme === "system" ? null : theme })} options={[{ value: "system", label: s.system }, { value: "light", label: s.light }, { value: "dark", label: s.dark }]} /></Line>
           <Line label={s.language}><Segmented label={s.language} value={(user.prefs.locale as "tr" | "en") ?? "system"} onChange={(locale: string) => void setPrefs({ locale: locale === "system" ? null : locale })} options={[{ value: "system", label: s.system }, { value: "tr", label: "Türkçe" }, { value: "en", label: "English" }]} /></Line>
         </div>
-      </Part>
-      <Part title={s.notifySettings}>
-        <div className="divide-y divide-line"><label className="block"><Line label={s.emailMe} hint={s.emailMeHint}>{toggle("emailNotifications")}</Line></label><label className="block"><Line label={s.pushMe}>{toggle("pushNotifications")}</Line></label></div>
       </Part>
       {blocked.length > 0 && <Part title={s.blockedPeople}><ul className="divide-y divide-line">{blocked.map((person) => <li key={person.id} className="flex items-center gap-3 py-2"><Avatar {...person} size={30} /><span className="min-w-0 flex-1 truncate font-medium">{person.name}</span><button type="button" className="btn btn-sm max-md:btn-md" onClick={() => void block(person.id, false)}>{s.unblock}</button></li>)}</ul></Part>}
       <Part title={s.password}>

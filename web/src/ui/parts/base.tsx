@@ -60,9 +60,9 @@ export function Popover({ button, children, width = 264, align = "start", label 
       const gap = 6;
       const below = innerHeight - anchor.bottom - gap * 2;
       const above = anchor.top - gap * 2;
-      const height = Math.min(box.scrollHeight + 2, 460);
+      const height = Math.min(box.scrollHeight + 2, 560);
       const up = below < height && above > below;
-      const maxHeight = Math.min(460, Math.max(160, up ? above : below));
+      const maxHeight = Math.min(560, Math.max(160, up ? above : below));
       const left = align === "end" ? anchor.right - box.offsetWidth : anchor.left;
       setPlace({ left: Math.max(8, Math.min(left, innerWidth - box.offsetWidth - 8)), top: up ? Math.max(8, anchor.top - gap - Math.min(height, maxHeight)) : anchor.bottom + gap, maxHeight });
     };
@@ -188,17 +188,17 @@ export function Rows({ count = 5 }: { count?: number }) {
   return <div className="space-y-2" aria-hidden="true">{Array.from({ length: count }, (_, index) => <Bone key={index} className="h-14 w-full rounded-box" />)}</div>;
 }
 
-export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
+export function Field({ label, hint, children }: { label: ReactNode; hint?: ReactNode; children: ReactNode }) {
   return <label className="block"><span className="mb-1.5 block text-sm font-medium">{label}</span>{children}{hint && <span className="mt-1.5 block text-xs text-muted">{hint}</span>}</label>;
 }
 
-/** Two or three choices side by side. */
+/** A few choices side by side. */
 export function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { value: T; label: string; icon?: IconNode }[]; onChange: (value: T) => void; label: string }) {
   return (
     <div role="radiogroup" aria-label={label} className="inline-flex rounded-[.5rem] bg-base-content/[.07] p-0.5">
       {options.map((option) => (
         <button key={option.value} type="button" role="radio" aria-checked={value === option.value} onClick={() => onChange(option.value)}
-          className={`flex h-8 items-center gap-1.5 rounded-field px-3 text-sm font-medium transition-colors duration-150 max-md:h-10 ${value === option.value ? "bg-base-100 shadow-card dark:bg-base-content/[.16]" : "text-muted hover:text-base-content"}`}>
+          className={`flex h-8 items-center gap-1.5 rounded-field px-3 text-sm font-medium whitespace-nowrap transition-colors duration-150 max-md:h-10 ${options.length > 3 ? "max-md:px-2" : ""} ${value === option.value ? "bg-base-100 shadow-card dark:bg-base-content/[.16]" : "text-muted hover:text-base-content"}`}>
           {option.icon && <Icon of={option.icon} size={16} />}{option.label}
         </button>
       ))}
