@@ -1,7 +1,8 @@
-import { Ban, Copy, Ellipsis, Flag, KeyRound, LayoutGrid, Plus, Sparkles, Trash2, UserMinus, Users, X, type IconNode } from "lucide";
+import { Ban, Copy, Ellipsis, Flag, Heart, Info, KeyRound, LayoutGrid, Plus, Sparkles, Trash2, UserMinus, Users, X, type IconNode } from "lucide";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
+import { version } from "../../../package.json";
 import { WORKSPACE_PRESETS } from "../../lib/ai-presets";
 import { api, get, type ApiKey, type Invite } from "../api";
 import { errorText, useLocale, useMe, usePath, useS, useSend, useSetPrefs, useWs } from "../data";
@@ -11,20 +12,20 @@ import { ReportDialog, useBlock, type Reported } from "../parts/safety";
 import { toast } from "../parts/toast";
 import { Head } from "./head";
 
-const SECTIONS = ["general", "members", "ai", "keys"] as const;
+const SECTIONS = ["general", "members", "ai", "keys", "about"] as const;
 type Section = (typeof SECTIONS)[number];
 
 export function SettingsView({ section }: { section?: string }) {
   const s = useS();
   const path = usePath();
   const current: Section = SECTIONS.find((item) => item === section) ?? "general";
-  const names: Record<Section, [string, IconNode]> = { general: [s.workspace, LayoutGrid], members: [s.members, Users], ai: [s.ai, Sparkles], keys: [s.keys, KeyRound] };
+  const names: Record<Section, [string, IconNode]> = { general: [s.workspace, LayoutGrid], members: [s.members, Users], ai: [s.ai, Sparkles], keys: [s.keys, KeyRound], about: [s.about, Info] };
   return (
     <>
       <Head title={s.settings} />
       <div className="grid gap-6 px-2.5 pb-12 md:grid-cols-[12rem_minmax(0,40rem)] md:gap-10 md:px-6">
         <Sections label={s.settings} current={current} items={SECTIONS.map((key) => ({ key, href: path(`/settings/${key}`), icon: names[key][1], name: names[key][0] }))} />
-        <div className="min-w-0 space-y-10">{current === "general" ? <General /> : current === "members" ? <Members /> : current === "ai" ? <Ai /> : <Keys />}</div>
+        <div className="min-w-0 space-y-10">{current === "general" ? <General /> : current === "members" ? <Members /> : current === "ai" ? <Ai /> : current === "keys" ? <Keys /> : <About />}</div>
       </div>
     </>
   );
@@ -49,6 +50,26 @@ export const Line = ({ label, hint, children }: { label: string; hint?: string; 
 export function CopyBox({ text }: { text: string }) {
   const s = useS();
   return <div className="flex items-center gap-1 rounded-field bg-base-100 py-1 pr-1 pl-3 outline-1 outline-line"><code className="min-w-0 flex-1 overflow-x-auto py-1 text-sm whitespace-nowrap [scrollbar-width:none]">{text}</code><IconButton of={Copy} label={s.copy} onClick={async () => { await navigator.clipboard.writeText(text); toast({ text: s.copied }); }} /></div>;
+}
+
+const SOURCE = "https://github.com/kyesil/panok";
+
+/** What this is, who makes it and where to write. The phone app has the same list at the end of its settings. */
+function About() {
+  const s = useS();
+  const links = [
+    [s.website, "panok.yesil.dev", "https://panok.yesil.dev"], [s.developer, "yesil.dev", "https://yesil.dev"], [s.sourceCode, "github.com/kyesil/panok", SOURCE], [s.license, "GPL-3.0", `${SOURCE}/blob/main/LICENSE`],
+    ["Google Play", s.writeReview, "https://play.google.com/store/apps/details?id=dev.yesil.panok"], ["GitHub", s.openIssue, `${SOURCE}/issues/new`],
+  ] as const;
+  return (
+    <Part title={s.about} hint={`Panok · ${s.versionIs(version)}`}>
+      <div className="divide-y divide-line">
+        {links.map(([label, text, href]) => <Line key={label} label={label}><a href={href} target="_blank" rel="noreferrer" className="flex min-h-9 items-center underline underline-offset-4 hover:text-primary">{text}</a></Line>)}
+        <Line label={s.support} hint={s.supportHint}><a href="https://yesil.dev/donate?from=panok" target="_blank" rel="noreferrer" className="btn"><Icon of={Heart} className="text-error" />{s.support}</a></Line>
+        <Line label={s.madeWith}><span className="text-muted">Claude Opus 5.6</span></Line>
+      </div>
+    </Part>
+  );
 }
 
 /** Name, looks, password: what someone sets for themselves. */

@@ -97,10 +97,10 @@ function Recent() {
     <div className="flex min-h-full flex-col">
       <Head title={s.askPanok} action={null} />
       <div className="mx-auto w-full max-w-3xl flex-1 px-2.5 pb-4 md:px-6">
-        <p className="mb-3 max-w-prose text-sm text-muted">{s.askIntro}</p>
+        {data?.talks.length === 0 && <p className="mb-3 max-w-prose text-sm text-muted">{s.askIntro}</p>}
+        <ul className="-mx-2.5 mb-3 flex gap-1.5 overflow-x-auto overscroll-x-contain px-2.5 py-1 [scrollbar-width:none] md:mx-0 md:flex-wrap md:px-0">{s.askExamples.map((example) => <li key={example} className="shrink-0"><button type="button" className="flex h-8 items-center rounded-field bg-base-100 px-2.5 text-sm outline-1 outline-line hover:bg-base-content/[.05] max-md:h-10" onClick={() => begin(example)}>{example}</button></li>)}</ul>
         {error && !data ? <Empty title={errorText(s, error)}><button type="button" className="btn" onClick={() => void refetch()}>{s.retry}</button></Empty> : !data ? <Rows count={5} />
-          : !data.talks.length ? <ul className="space-y-1">{s.askExamples.map((example) => <li key={example}><button type="button" className="rounded-field px-2.5 py-2 text-left text-sm font-medium text-primary hover:bg-base-content/[.05] max-md:py-3" onClick={() => begin(example)}>{example}</button></li>)}</ul>
-          : <><h2 className="mb-2 text-sm font-semibold">{s.askedBefore}</h2>
+          : data.talks.length > 0 && <><h2 className="mb-2 text-sm font-semibold">{s.askedBefore}</h2>
             <ul className="divide-y divide-line/70 overflow-hidden rounded-box bg-base-100 shadow-card">{data.talks.map((item) => {
               const where = item.boardId ? board(item.boardId) : null;
               return <li key={item.id} className="group flex items-center gap-1 pr-1.5 hover:bg-base-content/[.03]">

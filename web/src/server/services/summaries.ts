@@ -32,9 +32,9 @@ const words = {
 };
 const joined = (parts: (string | number | null | undefined | false)[]) => parts.filter(Boolean).join(" · ");
 
-/** What happened between two moments: to someone's own work, on one board, or in the whole workspace. */
-export async function summarize(who: Who, about: string, period: Period, { from, to }: { from: Date; to: Date }, { locale, timeZone }: Scope): Promise<Summary> {
-  const s = words[locale], me = about === "me", board = me || about === "workspace" ? null : about;
+/** What happened between two moments: to someone's own work, on one board, or in the whole workspace. `only` keeps someone's own work to one board. */
+export async function summarize(who: Who, about: string, period: Period, { from, to }: { from: Date; to: Date }, { locale, timeZone }: Scope, only?: string): Promise<Summary> {
+  const s = words[locale], me = about === "me", board = me ? only ?? null : about === "workspace" ? null : about;
   const [place] = await db.select({ workspace: t.workspaces.name, user: t.users.name, board: t.boards.name }).from(t.workspaces)
     .innerJoin(t.users, eq(t.users.id, who.userId)).leftJoin(t.boards, and(eq(t.boards.workspaceId, t.workspaces.id), board ? eq(t.boards.id, board) : sql`false`)).where(eq(t.workspaces.id, who.workspaceId));
   if (!place || (board && !place.board)) throw new AppError("not_found");

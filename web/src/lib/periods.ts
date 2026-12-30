@@ -38,3 +38,19 @@ export function periodAt(period: Period, which: "current" | "last", now: Date, t
   const start = lastEnd(period, now, timeZone, hour);
   return which === "current" ? { from: start, to: now } : { from: lastEnd(period, before(start), timeZone, hour), to: start };
 }
+
+/** Midnight at the start of a day written as 2026-12-31, `later` days on. */
+export const dayStart = (day: string, timeZone: string, later = 0) => new Date(instant(Date.parse(`${day}T00:00:00Z`) + later * DAY, timeZone));
+
+/** The days people mean by "last week" or "this month": whole ones, weeks from Monday to Sunday. Both ends are included. */
+export function calendar(now: Date, timeZone: string) {
+  const today = Math.floor(wall(now.getTime(), timeZone) / DAY) * DAY, date = new Date(today);
+  const day = (at: number) => new Date(at).toISOString().slice(0, 10), monday = today - ((date.getUTCDay() + 6) % 7) * DAY;
+  const month = (step: number) => Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + step, 1);
+  const span = (from: number, to: number) => ({ from: day(from), to: day(to - DAY) });
+  return {
+    today: day(today), weekday: date.toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" }),
+    lastWeek: span(monday - 7 * DAY, monday), thisWeek: span(monday, monday + 7 * DAY), nextWeek: span(monday + 7 * DAY, monday + 14 * DAY),
+    lastMonth: span(month(-1), month(0)), thisMonth: span(month(0), month(1)),
+  };
+}

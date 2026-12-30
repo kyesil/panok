@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { describeLine, describeNotification, describeOnCard } from "../src/lib/describe";
-import { lastEnd, periodAt } from "../src/lib/periods";
+import { calendar, dayStart, lastEnd, periodAt } from "../src/lib/periods";
 import { addStep, lineOf, type Step } from "../src/lib/steps";
 
 const line = (...steps: Step[]) => steps.reduce<Step[]>(addStep, []);
@@ -49,4 +49,15 @@ describe("a period ends at the chosen hour, where someone lives", () => {
     expect([from.toISOString(), to.toISOString()]).toEqual(["2026-03-28T17:00:00.000Z", "2026-03-29T16:00:00.000Z"]);
     expect(periodAt("day", "current", now, "Europe/Berlin").from).toEqual(to);
   });
+});
+
+it("knows the days of last week and last month where someone lives", () => {
+  // Monday and February have begun in Istanbul; in London neither has.
+  const now = new Date("2027-01-31T21:30:00Z");
+  expect(calendar(now, "Europe/Istanbul")).toEqual({
+    today: "2027-02-01", weekday: "Monday", lastWeek: { from: "2027-01-25", to: "2027-01-31" }, thisWeek: { from: "2027-02-01", to: "2027-02-07" }, nextWeek: { from: "2027-02-08", to: "2027-02-14" },
+    lastMonth: { from: "2027-01-01", to: "2027-01-31" }, thisMonth: { from: "2027-02-01", to: "2027-02-28" },
+  });
+  expect(calendar(now, "Europe/London")).toMatchObject({ today: "2027-01-31", weekday: "Sunday", lastWeek: { from: "2027-01-18" }, lastMonth: { from: "2026-12-01", to: "2026-12-31" } });
+  expect(dayStart("2026-10-31", "Europe/Istanbul", 1).toISOString()).toBe("2026-10-31T21:00:00.000Z");
 });

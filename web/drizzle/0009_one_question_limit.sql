@@ -1,1 +1,0 @@
-ALTER TABLE "server_ai" DROP COLUMN "count_plans";

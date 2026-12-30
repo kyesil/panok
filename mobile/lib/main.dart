@@ -33,6 +33,7 @@ class _PanokAppState extends State<PanokApp> with WidgetsBindingObserver {
   /// A card someone asked for before the app was ready to show it.
   ({String? server, String? user, String workspace, String? card, Map<String, String>? summary})? _wanted;
   StreamSubscription<Uri>? _links;
+  final _pages = ToastObserver();
 
   @override
   void initState() {
@@ -118,12 +119,12 @@ class _PanokAppState extends State<PanokApp> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final theme = accounts.session?.prefs['theme'];
     return MaterialApp(
-      title: 'Panok', debugShowCheckedModeBanner: false, navigatorKey: navigator, scaffoldMessengerKey: messenger,
+      title: 'Panok', debugShowCheckedModeBanner: false, navigatorKey: navigator, navigatorObservers: [_pages],
       theme: buildTheme(Brightness.light), darkTheme: buildTheme(Brightness.dark), themeMode: theme == 'light' ? ThemeMode.light : theme == 'dark' ? ThemeMode.dark : ThemeMode.system,
       locale: Locale(language), supportedLocales: const [Locale('tr'), Locale('en')], localizationsDelegates: GlobalMaterialLocalizations.delegates,
       builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
         value: SystemUiOverlayStyle(statusBarColor: Colors.transparent, statusBarIconBrightness: context.shades.dark ? Brightness.light : Brightness.dark, statusBarBrightness: Theme.of(context).brightness, systemNavigationBarColor: context.colors.surface, systemNavigationBarIconBrightness: context.shades.dark ? Brightness.light : Brightness.dark),
-        child: child!,
+        child: ToastHost(child: child!),
       ),
       // Rebuilt from the top when the language, the account or anything the whole app names has changed.
       home: ListenableBuilder(listenable: Listenable.merge([accounts, ?accounts.session]), builder: (context, _) => !accounts.ready

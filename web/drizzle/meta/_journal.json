@@ -5,78 +5,8 @@
     {
       "idx": 0,
       "version": "7",
-      "when": 1798490419711,
-      "tag": "0000_init",
-      "breakpoints": true
-    },
-    {
-      "idx": 1,
-      "version": "7",
-      "when": 1798493516403,
-      "tag": "0001_trash",
-      "breakpoints": true
-    },
-    {
-      "idx": 2,
-      "version": "7",
-      "when": 1798529845946,
-      "tag": "0002_admin",
-      "breakpoints": true
-    },
-    {
-      "idx": 3,
-      "version": "7",
-      "when": 1798535640226,
-      "tag": "0003_profile_ai",
-      "breakpoints": true
-    },
-    {
-      "idx": 4,
-      "version": "7",
-      "when": 1798543657264,
-      "tag": "0004_provider_profiles",
-      "breakpoints": true
-    },
-    {
-      "idx": 5,
-      "version": "7",
-      "when": 1798543664680,
-      "tag": "0005_drop_old_ai_keys",
-      "breakpoints": true
-    },
-    {
-      "idx": 6,
-      "version": "7",
-      "when": 1798544255047,
-      "tag": "0006_workspace_files",
-      "breakpoints": true
-    },
-    {
-      "idx": 7,
-      "version": "7",
-      "when": 1798544759673,
-      "tag": "0007_talks",
-      "breakpoints": true
-    },
-    {
-      "idx": 8,
-      "version": "7",
-      "when": 1798548055464,
-      "tag": "0008_question_limit",
-      "breakpoints": true
-    },
-    {
-      "idx": 9,
-      "version": "7",
-      "when": 1798549432606,
-      "tag": "0009_one_question_limit",
-      "breakpoints": true
-    },
-    {
-      "idx": 10,
-      "version": "7",
       "when": 1798619664308,
-      "tag": "0010_quiet_news_summaries",
+      "tag": "0000_init",
       "breakpoints": true
     }
   ]

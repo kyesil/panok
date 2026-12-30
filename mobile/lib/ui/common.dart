@@ -14,10 +14,12 @@ import '../core/session.dart';
 import '../core/theme.dart';
 import 'card.dart';
 import 'status.dart';
+import 'toast.dart';
+
+export 'toast.dart';
 
 final accounts = Accounts();
 final navigator = GlobalKey<NavigatorState>();
-final messenger = GlobalKey<ScaffoldMessengerState>();
 Session get session => accounts.session!;
 Workspace get ws => session.workspace!;
 
@@ -28,12 +30,6 @@ bool get onPhone => session.account.onPhone;
 String errorText(Object error) {
   final key = 'errors.${error is ApiError ? error.code : 'server_error'}';
   return t(hasText(key) ? key : 'errors.server_error');
-}
-
-void toast(String text, {String? action, VoidCallback? run}) {
-  messenger.currentState
-    ?..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(text, maxLines: 4, overflow: TextOverflow.ellipsis), duration: Duration(seconds: action == null ? 4 : 8), persist: false, action: action == null ? null : SnackBarAction(label: action, onPressed: run!)));
 }
 
 /// Runs a change and says why when it fails. Null means it did not happen.

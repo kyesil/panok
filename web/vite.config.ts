@@ -63,7 +63,7 @@ export default defineConfig(({ command }) => ({
       await rm("dist/client/.vite", { recursive: true });
       if (vercel) await writeVercelOutput();
       // dist/ is then complete: `node server/setup.mjs && node server/node.mjs` inside it is all a server needs.
-      else await cp("drizzle", "dist/drizzle", { recursive: true });
+      else { await rm("dist/drizzle", { recursive: true, force: true }); await cp("drizzle", "dist/drizzle", { recursive: true }); }
     },
   },
 }));

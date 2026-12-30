@@ -56,21 +56,6 @@ Checks: `pnpm check` and `pnpm test`. The tests need a running database.
 
 After `pnpm build`, the `dist/` folder is complete and needs no `node_modules`. Inside it, `node server/setup.mjs && node server/node.mjs` prepares the database and starts the site.
 
-### Dokap
-
-The live site runs as the `panok` instance of Dokap, our own server panel: its `web-app` template plus a PostgreSQL 18 of its own. To publish a new version, from `web/`:
-
-```sh
-pnpm build
-node --env-file=<file with DOKAP_URL and DOKAP_TOKEN> ../deploy/dokap/publish.mjs
-```
-
-Dokap takes a backup, switches to the new version, and returns to the old one if the new one does not start. Database changes are applied at startup.
-
-- **Settings** are the instance's environment variables in Dokap. A change takes effect once it is applied there.
-- **Data:** files are in the instance's `data/uploads`, the database in the Docker volume `panok_db`. Backups hold both, the database as `data/db.dump`.
-- **From scratch:** create a `web-app` instance with `kind=node`, `port=3000`, `data_path=/app/data` and `START_COMMAND=node server/setup.mjs && exec node server/node.mjs`. Copy `deploy/dokap` to the server and run `sh install.sh`, which adds the database and the backup scripts. Apply the instance in Dokap, then publish the first version.
-
 ### Vercel and Neon
 
 1. Create a Vercel project with `web` as its root folder.

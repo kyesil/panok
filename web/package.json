@@ -2,7 +2,7 @@
   "name": "panok-web",
   "license": "GPL-3.0-only",
   "type": "module",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "private": true,
   "packageManager": "pnpm@12.31.0",
   "engines": {

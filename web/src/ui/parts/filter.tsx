@@ -25,11 +25,11 @@ export function useFilter() {
   return { filter, set, active, clear: () => set({ q: "", who: [], label: [], org: [], due: "", status: "" }) };
 }
 
-export function Chip({ icon, name, value, children, onClear }: { icon: IconNode; name: string; value?: string; children: (close: () => void) => ReactNode; onClear?: () => void }) {
+export function Chip({ icon, name, value, children, onClear, width }: { width?: number; icon: IconNode; name: string; value?: string; children: (close: () => void) => ReactNode; onClear?: () => void }) {
   const s = useS();
   return (
     <span className={`flex h-8 shrink-0 items-center rounded-field text-sm max-md:h-10 ${value ? "bg-base-100 font-medium shadow-card" : "hover:bg-base-content/[.06]"}`}>
-      <Popover label={name} button={(props) => (
+      <Popover label={name} width={width} button={(props) => (
         <button type="button" className={`flex h-full items-center gap-1.5 rounded-field pl-2.5 ${value ? "pr-1" : "pr-2"}`} {...props}>
           <Icon of={icon} size={16} className="opacity-70" /><span className="max-w-44 truncate">{value ?? name}</span>{!value && <Icon of={ChevronDown} size={14} className="opacity-60" />}
         </button>

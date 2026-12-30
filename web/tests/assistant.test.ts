@@ -1,5 +1,6 @@
+import { sql } from "drizzle-orm";
 import { afterAll, afterEach, expect, it, vi } from "vitest";
-import { closeDb } from "../src/server/db";
+import { closeDb, db } from "../src/server/db";
 import { defaultWorkspaceName } from "../src/server/services/workspaces";
 import { board, call, join, person } from "./helpers";
 
@@ -102,4 +103,43 @@ it("names first workspaces after their owner and sorts by the Turkish alphabet",
   const ayse = await person("Ayse");
   for (const name of ["Yeşilova", "Çınarköy", "Deniz", "Ilıca", "İnegöl", "Hisar", "Cumalı"]) await ayse.at("POST", "/organizations", { name });
   expect((await call(ayse.token, "GET", `/w/${ayse.ws}`)).data.organizations.map((item: { name: string }) => item.name)).toEqual(["Cumalı", "Çınarköy", "Deniz", "Hisar", "Ilıca", "İnegöl", "Yeşilova"]);
+});
+
+it("looks back over any week or month, and at who did what", async () => {
+  const { ayse, card } = await office("anthropic", "claude-opus-5-6"), mert = await person("Mert");
+  await join(ayse, mert);
+  const { id, columns } = await board(ayse), other = (await ayse.at("POST", "/boards", { name: "Saha" })).data;
+  await ayse.at("POST", `/cards/${card.id}/comments`, { body: "Kuzey tarafı bitti" });
+  await mert.at("POST", `/cards/${card.id}/move`, { columnId: columns.find((column) => column.kind === "done")!.id }, ayse.ws);
+  // Two months ago, late on the last evening of the month as Istanbul has it.
+  await db.execute(sql`update activities set created_at = '2026-10-31T20:30:00Z' where card_id = ${card.id}`);
+  await db.execute(sql`update cards set completed_at = '2026-10-31T20:30:00Z', created_at = '2026-10-31T20:30:00Z' where id = ${card.id}`);
+  const use = async (name: string, input: object, boardId?: string) => {
+    const seen = provider(claude("tool_use", [{ type: "tool_use", id: "t1", name, input }]), claude("end_turn", [{ type: "text", text: "Tamam." }]));
+    expect((await ayse.at("POST", "/ai/ask", { turns: [{ role: "user", content: "Ekim ayında ne yaptık?" }], boardId })).status).toBe(200);
+    const [result] = seen[1]!.body.messages.at(-1).content, text = typeof result.content === "string" ? result.content : result.content[0].text;
+    return text.startsWith("{") ? JSON.parse(text) : text;
+  };
+  const october = { from: "2026-10-01", to: "2026-10-31" }, november = { from: "2026-11-01", to: "2026-11-30" };
+  expect(await use("period_report", october)).toMatchObject({ ...october, finished: 1, created: 1, finished_jobs: { total: 1, items: [{ name: "Çınarköy ölçümü", url: expect.stringContaining(card.id) }] } });
+  expect(await use("period_report", november)).toMatchObject({ finished: 0, created: 0 });
+  expect(await use("period_report", { ...october, user_id: mert.id })).toMatchObject({ about: "Mert", finished: 1 });
+  expect(await use("period_report", { ...october, user_id: mert.id, board_id: other.id })).toMatchObject({ about: "Mert, Saha", finished: 0 });
+  // Limited to a board, it stays there whatever the model asks for.
+  expect(await use("period_report", { ...october, user_id: mert.id }, other.id)).toMatchObject({ finished: 0 });
+  expect(await use("period_report", { ...october, board_id: id }, other.id)).toContain("not_found");
+  const said = await use("recent_activity", { ...october, user_id: ayse.id, kinds: ["comment"] });
+  expect(said).toMatchObject({ events: [{ who: "Ayse", what: expect.stringContaining("Kuzey tarafı bitti") }] });
+  const first = await use("recent_activity", { ...october, limit: 1 }), rest = await use("recent_activity", { ...october, before: first.next_before });
+  expect([first.events.length, rest.events.length > 0, rest.next_before]).toEqual([1, true, undefined]);
+  expect((await use("recent_activity", november)).events).toEqual([]);
+});
+
+it("finds what is due between two days", async () => {
+  const { ayse } = await office("anthropic", "claude-opus-5-6"), { columns } = await board(ayse);
+  for (const [title, dueAt] of [["Yakın", "2027-03-05T09:00:00Z"], ["Uzak", "2027-04-02T09:00:00Z"]]) await ayse.at("POST", "/cards", { columnId: columns[0]!.id, title, dueAt });
+  const seen = provider(claude("tool_use", [{ type: "tool_use", id: "t1", name: "search_cards", input: { due_from: "2027-03-01", due_to: "2027-03-31" } }]), claude("end_turn", [{ type: "text", text: "Yakın." }]));
+  await ayse.at("POST", "/ai/ask", { turns: [{ role: "user", content: "Martta ne var?" }] });
+  const told = JSON.stringify(seen[1]!.body.messages.at(-1));
+  expect([told.includes("Yakın"), told.includes("Uzak"), told.includes("Çınarköy")]).toEqual([true, false, false]);
 });

@@ -7,6 +7,7 @@ import 'package:panok/core/device.dart';
 import 'package:panok/core/i18n.dart';
 import 'package:panok/core/models.dart';
 import 'package:panok/core/recent.dart';
+import 'package:panok/core/version.dart';
 
 void main() {
   test('what someone did to a card in one go is told in one sentence', () {
@@ -16,6 +17,11 @@ void main() {
     expect(describeOnCard('card.moved', move), ('', 'kartını taşıdı: Plan → Yapılıyor, “Malzeme geldi”, alt görevi bitirdi: Ölç'));
     expect(describeNotice('moved', {...move, 'actor': 'Kamil'}), 'Kamil kartı Yapılıyor sütununa taşıdı, yorum yazdı, alt görevi bitirdi: Ölç');
     expect(describeLine('comment.added', {'excerpt': 'Merhaba'}), '“Merhaba”');
+  });
+
+  test('the version shown is the one that ships, on the phone and on the web', () {
+    expect(File('pubspec.yaml').readAsStringSync(), contains('\nversion: $appVersion+'));
+    expect(File('../web/package.json').readAsStringSync(), contains('"version": "$appVersion"'));
   });
 
   test('a phone names itself in plain letters', () {
@@ -34,7 +40,7 @@ void main() {
       }
     }
     expect(missing, isEmpty);
-    for (final key in ['remNone', 'remAt', 'rem15', 'rem60', 'rem180', 'rem1440', 'rem2880', 'stOpen', 'stDone', 'stCancelled', 'stAll', 'dueToday', 'dueWeek', 'dueAny', 'dueNone', 'soPosition', 'soActivity', 'soDue', 'soMoved', 'soCreated', 'soTitle', 'kindNormal', 'kindDone', 'kindCancelled', 'toTop', 'moveUp', 'moveDown', 'toBottom', 'takePhoto', 'fromGallery', 'chooseFile', 'errors.conflict', 'errors.offline', 'errors.server_error', 'askExamples.0', 'askExamples.2', 'orgKind.municipality']) {
+    for (final key in ['remNone', 'remAt', 'rem15', 'rem60', 'rem180', 'rem1440', 'rem2880', 'stOpen', 'stDone', 'stCancelled', 'stAll', 'dueToday', 'dueWeek', 'dueAny', 'dueNone', 'soPosition', 'soActivity', 'soDue', 'soMoved', 'soCreated', 'soTitle', 'kindNormal', 'kindDone', 'kindCancelled', 'toTop', 'moveUp', 'moveDown', 'toBottom', 'takePhoto', 'fromGallery', 'chooseFile', 'errors.conflict', 'errors.offline', 'errors.server_error', 'askExamples.0', 'askExamples.4', 'orgKind.municipality']) {
       expect(hasText(key), isTrue, reason: key);
     }
   });

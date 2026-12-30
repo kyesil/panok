@@ -118,7 +118,7 @@ Future<void> openFile(String path, {required String id, required String name, re
     return target;
   });
   if (done is! File) return;
-  messenger.currentState?.hideCurrentSnackBar();
+  hideToast();
   if ((await OpenFilex.open(done.path, type: mime)).type != ResultType.done) toast(t('cantOpen'));
 }
 

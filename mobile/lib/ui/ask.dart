@@ -87,10 +87,13 @@ class _AskViewState extends State<AskView> {
           if (talks.any((one) => one['waiting'] == true)) _again = Timer(const Duration(seconds: 3), () { if (mounted && tab.value == askTab) unawaited(item.refresh()); });
           return RefreshIndicator(onRefresh: item.refresh, child: ListView(padding: const EdgeInsets.only(bottom: 8), children: [
             if (item.error != null) OfflineNote(item.error!),
-            if (talks.isEmpty) Padding(padding: const EdgeInsets.fromLTRB(8, 4, 8, 0), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text(t('askIntro'), style: context.type.bodyMedium!.copyWith(color: context.shades.muted)), const SizedBox(height: 7),
-              for (var i = 0; i < 3; i++) Padding(padding: const EdgeInsets.only(bottom: 4), child: OutlinedButton(style: OutlinedButton.styleFrom(alignment: Alignment.centerLeft), onPressed: () => _begin(t('askExamples.$i')), child: Text(t('askExamples.$i')))),
-            ])) else ...[
+            if (talks.isEmpty) Padding(padding: const EdgeInsets.fromLTRB(8, 4, 8, 0), child: Text(t('askIntro'), style: context.type.bodyMedium!.copyWith(color: context.shades.muted))),
+            SingleChildScrollView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.fromLTRB(8, 2, 4, 2), child: Row(children: [
+              for (var i = 0; hasText('askExamples.$i'); i++) Padding(padding: const EdgeInsets.only(right: 4), child: ActionChip(
+                label: Text(t('askExamples.$i')), backgroundColor: context.colors.surface, side: BorderSide(color: context.shades.line), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)), onPressed: () => _begin(t('askExamples.$i')),
+              )),
+            ])),
+            if (talks.isNotEmpty) ...[
               Heading(t('askedBefore')),
               Panel(child: Lines([for (final one in talks) _row(context, one)])),
             ],

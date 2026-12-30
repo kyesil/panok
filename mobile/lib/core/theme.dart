@@ -66,15 +66,12 @@ ThemeData buildTheme(Brightness brightness) {
     iconButtonTheme: IconButtonThemeData(style: IconButton.styleFrom(minimumSize: const Size(44, 44), padding: EdgeInsets.zero, tapTargetSize: MaterialTapTargetSize.shrinkWrap)),
     listTileTheme: const ListTileThemeData(contentPadding: EdgeInsets.symmetric(horizontal: 12), minTileHeight: 44, minVerticalPadding: 5, horizontalTitleGap: 12),
     bottomSheetTheme: BottomSheetThemeData(backgroundColor: surface, modalBackgroundColor: surface, shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16)))),
-    // Not see-through, or the clock above it would be drawn for a dark ground.
-    datePickerTheme: DatePickerThemeData(rangePickerBackgroundColor: surface, rangePickerHeaderBackgroundColor: surface, rangePickerHeaderForegroundColor: scheme.onSurface),
     dialogTheme: DialogThemeData(backgroundColor: surface, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)), titleTextStyle: text.titleLarge, contentTextStyle: text.bodyMedium),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: surface, height: 56, indicatorColor: Colors.transparent, elevation: 0,
       labelTextStyle: WidgetStateProperty.resolveWith((states) => text.labelMedium!.copyWith(color: states.contains(WidgetState.selected) ? primary : shades.muted)),
       iconTheme: WidgetStateProperty.resolveWith((states) => IconThemeData(size: 23, color: states.contains(WidgetState.selected) ? primary : shades.muted)),
     ),
-    snackBarTheme: SnackBarThemeData(behavior: SnackBarBehavior.floating, shape: shape, contentTextStyle: text.bodyMedium!.copyWith(color: scheme.onInverseSurface), actionTextColor: scheme.inversePrimary),
     switchTheme: SwitchThemeData(trackOutlineColor: WidgetStatePropertyAll(shades.line)),
   );
 }

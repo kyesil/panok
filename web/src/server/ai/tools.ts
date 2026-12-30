@@ -1,10 +1,13 @@
 import { z } from "zod";
 import { describeLine } from "../../lib/describe";
+import { dayStart } from "../../lib/periods";
+import { EVENT_KINDS, type EventKind } from "../../lib/steps";
 import { env } from "../env";
 import { AppError, found } from "../errors";
 import type { Ctx } from "../services/access";
 import { addComment, createCard, getCard, listActivity, listCards, moveCard, plainText, type CardFilter, type CardSummary } from "../services/cards";
 import { listFiles, readFile, readFiles } from "../services/files";
+import { cardUrl, summarize } from "../services/summaries";
 import { bootstrap } from "../services/workspaces";
 
 /** Limits set by the caller, never by the model: a tool argument can narrow them but not widen them. */
@@ -49,6 +52,13 @@ const boardIn = (world: World, scope: ToolScope, id?: string) => {
   return found(world.boards.find((board) => board.id === wanted));
 };
 
+const day = z.iso.date();
+/** Whole days of the person asking, both ends included. */
+const daysOf = ({ from, to }: { from?: string; to?: string }, scope: ToolScope) => ({ from: from ? dayStart(from, scope.timeZone) : undefined, to: to ? dayStart(to, scope.timeZone, 1) : undefined });
+const MOST = 60;
+/** As the summary calls its lists, and as a model reads them. */
+const LISTS: Record<string, string> = { finished: "finished_jobs", created: "created_jobs", worked: "worked_on_and_still_open", overdue: "overdue_now_jobs", next: "due_in_the_next_7_days" };
+
 export const TOOLS: Tool[] = [
   tool({
     name: "list_boards", title: "List boards",
@@ -76,6 +86,7 @@ export const TOOLS: Tool[] = [
       following_user_id: z.uuid().optional(), label_ids: z.array(z.uuid()).optional(), institution_id: z.uuid().optional(),
       state: z.enum(["open", "done", "cancelled", "all"]).default("open"),
       due: z.enum(["overdue", "today", "week", "none", "any"]).optional(),
+      due_from: day.optional().describe("Only jobs due on this day or later, as YYYY-MM-DD"), due_to: day.optional().describe("Only jobs due on this day or earlier"),
       unchanged_for_days: z.number().int().min(1).max(365).optional().describe("Only open jobs without any activity for this many days"),
       sort: z.enum(["activity", "moved", "due", "created"]).default("activity"),
       limit: z.number().int().min(1).max(50).default(20),
@@ -83,7 +94,9 @@ export const TOOLS: Tool[] = [
     async run(ctx, input, scope) {
       const world = await bootstrap(ctx);
       const board = boardIn(world, scope, input.board_id);
+      const due = daysOf({ from: input.due_from, to: input.due_to }, scope);
       const filter: CardFilter = {
+        dueFrom: due.from, dueTo: due.to,
         q: input.text, boardIds: board ? [board.id] : undefined, columnId: input.column_id, assigneeIds: input.doing_user_id ? [input.doing_user_id] : undefined, watcherId: input.following_user_id,
         labelIds: input.label_ids, organizationIds: input.institution_id ? [input.institution_id] : undefined, status: input.state, due: input.due, staleDays: input.unchanged_for_days,
         sort: input.sort, limit: input.limit, timeZone: scope.timeZone,
@@ -154,13 +167,41 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "recent_activity", title: "Recent movement",
-    description: "What happened most recently in the workspace or on one board: moves, comments, assignments, files.",
-    input: z.object({ board_id: z.uuid().optional(), limit: z.number().int().min(1).max(100).default(40) }),
+    description: "The history, newest first: moves, comments, assignments, files. Without dates it is what happened most recently. Give dates, a person, words or kinds to look further back; go on with `before` set to `next_before` while there is more. For an overview of a week or a month start with period_report.",
+    input: z.object({
+      board_id: z.uuid().optional(), from: day.optional().describe("First day, as YYYY-MM-DD"), to: day.optional().describe("Last day, included"),
+      user_id: z.uuid().optional().describe("Only what this person did"), text: z.string().max(200).optional().describe("Words in the job's title or in what was written"),
+      kinds: z.array(z.enum(Object.keys(EVENT_KINDS) as [EventKind, ...EventKind[]])).optional(),
+      limit: z.number().int().min(1).max(100).default(40), before: z.number().int().optional(),
+    }),
     async run(ctx, input, scope) {
       const board = boardIn(await bootstrap(ctx), scope, input.board_id);
-      const rows = await listActivity(ctx, { boardId: board?.id, limit: input.limit });
-      return rows.map((row) => ({ at: row.createdAt, who: row.actor ?? "Panok", card: `#${row.cardNumber} ${row.cardTitle}`, card_id: row.cardId,
-        what: clip(plainText(describeLine(scope.locale, row.type, row.data, scope.timeZone)), 300) }));
+      const rows = await listActivity(ctx, { boardId: board?.id, ...daysOf(input, scope), actorIds: input.user_id ? [input.user_id] : undefined, q: input.text, kinds: input.kinds, before: input.before, limit: input.limit + 1 });
+      const shown = rows.slice(0, input.limit);
+      return {
+        events: shown.map((row) => ({ at: row.createdAt, who: row.actor ?? "Panok", card: `#${row.cardNumber} ${row.cardTitle}`, card_id: row.cardId, url: cardUrl(ctx.workspaceId, row.cardId),
+          what: clip(plainText(describeLine(scope.locale, row.type, row.data, scope.timeZone)), 300) })),
+        next_before: rows.length > shown.length ? shown.at(-1)!.id : undefined,
+      };
+    },
+  }),
+  tool({
+    name: "period_report", title: "What was done in a period",
+    description: "What was done between two days: jobs finished, jobs created, jobs worked on, comments, and who did how much. Use it for questions such as \"what did we do last week\" or \"last month\", for everyone, one board or one person. It also has what is overdue now and due in the next 7 days. Follow with recent_activity or get_card for what was said or done on a job.",
+    input: z.object({ from: day.describe("First day, as YYYY-MM-DD"), to: day.describe("Last day, included"), board_id: z.uuid().optional(), user_id: z.uuid().optional().describe("Only this person's own work") }),
+    async run(ctx, input, scope) {
+      if (input.to < input.from) throw new AppError("invalid", "The last day is before the first");
+      const world = await bootstrap(ctx), board = boardIn(world, scope, input.board_id);
+      const person = input.user_id ? found(world.members.find((member) => member.id === input.user_id)) : null;
+      const { from, to } = daysOf(input, scope);
+      const report = await summarize({ workspaceId: ctx.workspaceId, userId: person?.id ?? ctx.userId }, person ? "me" : board?.id ?? "workspace", "week", { from: from!, to: to! }, scope, board?.id);
+      const [finished, created, comments, open, overdue] = report.numbers.map((item) => item.value);
+      return {
+        about: person ? [person.name, board?.name].filter(Boolean).join(", ") : report.about, from: input.from, to: input.to, finished, created, comments, open_now: open, overdue_now: overdue,
+        ...Object.fromEntries(report.lists.map((part) => [LISTS[part.key] ?? part.key, {
+          total: part.total, items: part.items.slice(0, MOST).map((item) => ({ name: item.text, note: item.note || undefined, url: item.cardId && cardUrl(ctx.workspaceId, item.cardId) })),
+        }])),
+      };
     },
   }),
   tool({

@@ -87,7 +87,7 @@ describe("MCP", () => {
     const init = await rpc(read.token, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } });
     expect(init.data.result.serverInfo.name).toBe("panok");
     const names = (await rpc(read.token, "tools/list")).data.result.tools.map((tool: any) => tool.name);
-    expect(names).toEqual(["list_boards", "search_cards", "get_card", "search_files", "read_file", "recent_activity", "summary"]);
+    expect(names).toEqual(["list_boards", "search_cards", "get_card", "search_files", "read_file", "recent_activity", "period_report", "summary"]);
     const use = async (key: string, name: string, args: unknown = {}) => { const { data } = await rpc(key, "tools/call", { name, arguments: args }); return data.result.isError ? data.result : JSON.parse(data.result.content[0].text); };
     expect(await use(read.token, "search_cards", { text: "ölçüm" })).toMatchObject({ total: 1, cards: [{ column: "Plan", institution: "Isparta Belediyesi" }] });
     const hidden = await use(read.token, "get_card", { number: 1 });

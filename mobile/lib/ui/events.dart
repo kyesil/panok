@@ -9,6 +9,7 @@ import '../core/models.dart';
 import '../core/theme.dart';
 import 'common.dart';
 import 'home.dart';
+import 'range.dart';
 
 /// Everything that happened in the workspace, by when, by whom, where and what.
 class EventsScreen extends StatefulWidget {
@@ -28,7 +29,6 @@ class _EventsScreenState extends State<EventsScreen> {
   @override
   void dispose() { _wait?.cancel(); _text.dispose(); super.dispose(); }
 
-  DateTime get _today { final now = DateTime.now(); return DateTime(now.year, now.month, now.day); }
   bool get _active => _query.isNotEmpty || _who.isNotEmpty || _boards.isNotEmpty || _kinds.isNotEmpty || _days != null;
   String get _path {
     final days = _days;
@@ -47,21 +47,13 @@ class _EventsScreenState extends State<EventsScreen> {
     setState(() { _busy = false; if (page is Map && asked == _path) { _older.addAll((page['items'] as List).cast<Json>()); _end = page['more'] != true; } });
   }
 
-  DateTimeRange _last(int days) => DateTimeRange(start: DateTime(_today.year, _today.month, _today.day + 1 - days), end: _today);
   String get _range {
     final days = _days;
     if (days == null) return t('dateRange');
-    for (final (count, name) in const [(1, 'today'), (7, 'lastDays'), (30, 'last30Days')]) { if (days == _last(count)) return t(name); }
+    if (quickName(days) case final name?) return t(name);
     return days.start == days.end ? shortDate(days.start) : '${shortDate(days.start)} – ${shortDate(days.end)}';
   }
-  Future<void> _chooseDays() => sheet<void>(context, title: t('dateRange'), builder: (inner) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-    for (final (count, name) in const [(1, 'today'), (7, 'lastDays'), (30, 'last30Days')]) ListTile(title: Text(t(name)), selected: _days == _last(count), trailing: _days == _last(count) ? const Icon(LucideIcons.check, size: 18) : null, onTap: () { Navigator.pop(inner); _set(() => _days = _last(count)); }),
-    ListTile(title: Text(t('chooseDays')), trailing: const Icon(LucideIcons.chevronRight, size: 18), onTap: () async {
-      Navigator.pop(inner);
-      final days = await showDateRangePicker(context: context, initialDateRange: _days, firstDate: DateTime(_today.year - 5), lastDate: _today, saveText: t('done'));
-      if (days != null && mounted) _set(() => _days = DateTimeRange(start: DateTime(days.start.year, days.start.month, days.start.day), end: DateTime(days.end.year, days.end.month, days.end.day)));
-    }),
-  ]));
+  Future<void> _chooseDays() => sheet<void>(context, title: t('dateRange'), builder: (inner) => RangePicker(value: _days, onChange: (days) => _set(() => _days = days), onDone: () => Navigator.pop(inner)));
 
   Future<void> _choose(String title, Map<String, String> options, Set<String> Function() chosen, void Function(Set<String>) apply) => sheet<void>(context, title: title, tall: options.length > 8, builder: (_) => StatefulBuilder(builder: (context, refresh) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
     for (final MapEntry(:key, value: name) in options.entries) CheckboxListTile(value: chosen().contains(key), title: Text(name), onChanged: (on) { _set(() => apply(on == true ? {...chosen(), key} : ({...chosen()}..remove(key)))); refresh(() {}); }),

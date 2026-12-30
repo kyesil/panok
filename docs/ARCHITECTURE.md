@@ -47,7 +47,7 @@ Reminders and cleaning run in `services/reminders.ts`:
 
 ## AI
 One registry of tools (`server/ai/tools.ts`) serves both ways in:
-- **MCP**: stateless Streamable HTTP at `/api/mcp`. Read: `list_boards`, `search_cards`, `get_card`, `recent_activity`, `summary`. With a write key also `create_card`, `move_card`, `add_comment`.
+- **MCP**: stateless Streamable HTTP at `/api/mcp`. Read: `list_boards`, `search_cards`, `get_card`, `recent_activity`, `period_report`, `summary`. With a write key also `create_card`, `move_card`, `add_comment`.
 - **In the app**: the workspace's own provider, one of the server's (`ai_providers`) or the person's own ChatGPT plan; `lib/ai-presets.ts` lists the known ones. Keys are encrypted with AES-256-GCM under `APP_SECRET`. Read tools only, limited to what the person asking may see. Questions are kept as conversations in `talks`, seen only by the person who asked. `@Panok` in a comment is answered under the same card.
 
 ## Phone

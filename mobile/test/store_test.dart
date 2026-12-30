@@ -7,12 +7,14 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:panok/core/dates.dart';
 import 'package:panok/core/api.dart';
 import 'package:panok/core/book.dart';
 import 'package:panok/core/i18n.dart';
 import 'package:panok/core/models.dart';
 import 'package:panok/core/session.dart';
 import 'package:panok/core/theme.dart';
+import 'package:panok/ui/range.dart';
 import 'package:panok/ui/boards.dart';
 import 'package:panok/ui/card.dart';
 import 'package:panok/ui/common.dart';
@@ -307,10 +309,45 @@ void main() {
     await tester.tap(find.text(t('eventKinds.comment')));
     await _settle(tester);
     expect(find.byType(InputChip).evaluate().map((item) => (item.widget as InputChip).selected), contains(true));
+    navigator.currentState!.pop();
+    await _settle(tester);
+    await tester.tap(find.text(t('clearAll')));
+    await _settle(tester);
+    // The month is there at once, with the usual ranges above it.
+    await tester.tap(find.text(t('dateRange')));
+    await _settle(tester);
+    final today = DateTime.now(), before30 = DateTime(today.year, today.month - 1, 10), after30 = DateTime(today.year, today.month - 1, 14);
+    expect([find.text(monthYear(today)).evaluate().length, find.widgetWithText(ChoiceChip, t('lastWeek')).evaluate().length], [1, 1]);
+    await tester.tap(find.byTooltip(t('prevMonth')));
+    await tester.pump();
+    // Touched the wrong way round, it is still a range.
+    for (final day in [after30, before30]) { expect(find.byType(RangePicker), findsOneWidget); await tester.tap(find.descendant(of: find.byType(RangePicker), matching: find.text('${day.day}'))); await _settle(tester); }
+    expect(find.byType(RangePicker), findsNothing);
+    expect(find.text('${shortDate(before30)} – ${shortDate(after30)}'), findsOneWidget);
+    await tester.tap(find.text('${shortDate(before30)} – ${shortDate(after30)}'));
+    await _settle(tester);
+    expect(find.text(monthYear(before30)), findsOneWidget);
+    await tester.tap(find.widgetWithText(ChoiceChip, t('today')));
+    await _settle(tester);
+    expect([find.byType(RangePicker).evaluate().length, find.widgetWithText(InputChip, t('today')).evaluate().length], [0, 1]);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     now.close();
     accounts.session = null;
+  });
+
+  testWidgets('settings end with what Panok is; on iOS without the ways to give money', (tester) async {
+    language = 'tr';
+    await tester.runAsync(_fonts);
+    for (final (platform, shown) in [(TargetPlatform.android, findsOneWidget), (TargetPlatform.iOS, findsNothing)]) {
+      // From nothing, or the theme would only be on its way to the other phone.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(MaterialApp(theme: _theme(Brightness.light).copyWith(platform: platform), home: const Scaffold(body: SingleChildScrollView(child: About()))));
+      expect(find.text('panok.yesil.dev'), findsOneWidget);
+      expect(find.text(t('support')), shown);
+      expect(find.text('Google Play'), shown);
+      expect(tester.takeException(), isNull);
+    }
   });
 
   testWidgets('a line keeps its actions behind three dots', (tester) async {
