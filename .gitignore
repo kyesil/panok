@@ -10,7 +10,6 @@ dist/
 .impeccable/config.local.json
 web/test-results/
 web/playwright-report/
-web/pnpm-lock.yaml
 
 # Signing and Firebase files stay on the machine that builds
 *.jks
