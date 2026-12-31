@@ -118,7 +118,7 @@ describe("faults", () => {
   it("counts the same fault once and keeps no values from it", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const cause = new Error('invalid input syntax for type uuid: "kişisel"');
-    for (let i = 0; i < 3; i++) fault("api", new Error("Failed query: select 1\nparams: gizli@firma.com,sır", { cause }), `GET /api/w/${owner.ws}/cards?q=sır`);
+    for (let i = 0; i < 3; i++) fault("api", new Error("Failed query: select 1\nparams: gizli@firma.example,sır", { cause }), `GET /api/w/${owner.ws}/cards?q=sır`);
     const mine = async () => (await boss.go("GET", "/admin/faults")).data.find((row: any) => row.place === "GET /api/w/:id/cards");
     await vi.waitFor(async () => expect((await mine())?.count).toBe(3));
     const row = await mine();
@@ -128,7 +128,7 @@ describe("faults", () => {
   });
 
   it("takes reports from browsers, within a limit", async () => {
-    expect((await ayse.go("POST", "/me/faults", { message: "TypeError: x is undefined (ayse@firma.com)", place: "/ui/w/one" })).status).toBe(200);
+    expect((await ayse.go("POST", "/me/faults", { message: "TypeError: x is undefined (ayse@firma.example)", place: "/ui/w/one" })).status).toBe(200);
     expect((await boss.go("GET", "/admin/faults")).data).toContainEqual(expect.objectContaining({ source: "web", message: "TypeError: x is undefined (…@…)" }));
     const answers = await Promise.all(Array.from({ length: 22 }, () => ayse.go("POST", "/me/faults", { message: "again", place: "/" })));
     expect(answers.some((answer) => answer.status === 429)).toBe(true);

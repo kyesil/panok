@@ -3,7 +3,7 @@ import 'strings.g.dart';
 /// Wording only the phone app needs; the rest is shared with the web app.
 const _own = <String, Map<String, String>>{
   'tr': {
-    'server': 'Sunucu', 'serverHint': 'Örneğin panok.firma.com', 'serverBad': 'Geçerli bir sunucu adresi yazın.', 'serverNotPanok': 'Bu adreste Panok bulunamadı.', 'serverDefault': 'Varsayılana dön',
+    'server': 'Sunucu', 'serverHint': 'Örneğin panok.firma.example', 'serverBad': 'Geçerli bir sunucu adresi yazın.', 'serverNotPanok': 'Bu adreste Panok bulunamadı.', 'serverDefault': 'Varsayılana dön',
     'accounts': 'Hesaplar', 'addAccount': 'Hesap ekle', 'signedOut': 'Oturum kapalı', 'signOutAsk': 'Bu cihazdaki oturum kapanır ve kayıtlı veriler silinir.',
     'takePhoto': 'Fotoğraf çek', 'fromGallery': 'Galeriden seç', 'chooseFile': 'Dosya seç', 'openWeb': 'Tarayıcıda aç', 'webSettings': 'Yapay zekâ, API anahtarları ve diğer ayarlar', 'offlineShown': 'Bağlantı yok. Kayıtlı son hâl gösteriliyor.',
     'noBoards': 'Henüz pano yok.', 'askNeedsAccount': 'Panok\'a soru sormak için giriş yapın.', 'openFile': 'Aç', 'serverTooOld': 'Bu bölüm için sunucudaki Panok güncellenmeli.',
@@ -16,7 +16,7 @@ const _own = <String, Map<String, String>>{
     'errors.phone_full': 'Telefonda yer kalmadığı için kaydedilemedi.',
   },
   'en': {
-    'server': 'Server', 'serverHint': 'For example panok.company.com', 'serverBad': 'Enter a valid server address.', 'serverNotPanok': 'There is no Panok at this address.', 'serverDefault': 'Use default',
+    'server': 'Server', 'serverHint': 'For example panok.company.example', 'serverBad': 'Enter a valid server address.', 'serverNotPanok': 'There is no Panok at this address.', 'serverDefault': 'Use default',
     'accounts': 'Accounts', 'addAccount': 'Add account', 'signedOut': 'Signed out', 'signOutAsk': 'You will be signed out on this device and its saved data will be removed.',
     'takePhoto': 'Take photo', 'fromGallery': 'Choose from gallery', 'chooseFile': 'Choose file', 'openWeb': 'Open in browser', 'webSettings': 'AI, API keys and other settings', 'offlineShown': 'No connection. Showing the last saved version.',
     'noBoards': 'No boards yet.', 'askNeedsAccount': 'Sign in to ask Panok questions.', 'openFile': 'Open', 'serverTooOld': 'Panok on your server needs an update for this part.',

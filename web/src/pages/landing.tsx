@@ -1,4 +1,4 @@
-import { AlignLeft, ArrowRightLeft, Check, ListChecks, MapPin, Phone } from "lucide";
+import { AlignLeft, Check, Ellipsis, ListChecks, MapPin, Phone } from "lucide";
 import type { CSSProperties } from "react";
 import type { Locale } from "../lib/describe";
 import { LANDING } from "../lib/landing";
@@ -17,11 +17,24 @@ const Stores = ({ lang }: { lang: Locale }) => (
   ))}</div>
 );
 
+/** Browsers keep the films for a week: count up with every new cut. */
+const CUT = "?v=2";
 /** The product film and its upright short version, in public/film. Nothing but the pictures loads before play. */
 const FILMS = [
   { file: "panok-film", words: "long", time: "2:54", width: 1920, height: 1080 },
   { file: "panok-reel", words: "short", time: "1:02", width: 720, height: 1280 },
 ] as const;
+
+/** How far along its board a job is, as the app draws it: dashed, a third, two thirds, ticked, crossed out. */
+const Disc = ({ at }: { at: number }) => (
+  <svg className="disc" data-stage={at} viewBox="0 0 20 20" width={20} height={20} fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <circle cx={10} cy={10} r={8} strokeDasharray={at === 0 ? "2.2 4.08" : undefined} fill={at === 3 ? "currentColor" : undefined} />
+    {at === 3 ? <path className="tick" d="m6.5 10.3 2.4 2.3 4.6-4.9" /> : at === 4 ? <path d="m7.3 7.3 5.4 5.4m0-5.4-5.4 5.4" />
+      : at > 0 && <circle cx={10} cy={10} r={2.5} strokeWidth={5} strokeLinecap="butt" pathLength={1} strokeDasharray={`${at / 3} 1`} transform="rotate(-90 10 10)" />}
+  </svg>
+);
+/** Where the jobs of the two queues stand. */
+const STAGES = { doing: [2, 2, 0], following: [2, 0, 1] };
 
 export function Landing({ lang, known }: { lang: Locale; known: boolean }) {
   const w = LANDING[lang];
@@ -56,12 +69,12 @@ export function Landing({ lang, known }: { lang: Locale; known: boolean }) {
                     <h3>{index === 3 && <Icon of={Check} size={16} />}{name}</h3>
                     <div className="slot" />
                     {w.cards[index]!.map(([title, label, hue]) => (
-                      <div key={title} className="card"><div>{label && <span className="label" data-hue={hue}>{label}</span>}<span className="row"><span className="ring" /><span>{title}</span></span></div></div>
+                      <div key={title} className="card"><div>{label && <span className="label" data-hue={hue}>{label}</span>}<span className="row"><Disc at={index} /><span>{title}</span></span></div></div>
                     ))}
                   </section>
                 ))}
                 <article className="job">
-                  <span className="row"><span className="ring"><Icon of={Check} size={14} /></span><span><strong>{w.job}</strong><span className="place">{w.place}</span></span></span>
+                  <span className="row"><span className="stages">{w.steps.map((_, index) => <Disc key={index} at={index} />)}</span><span><strong>{w.job}</strong><span className="place">{w.place}</span></span></span>
                   <span className="facts"><Icon of={ListChecks} size={15} /><span data-done>{w.steps[0].done}</span><Icon of={AlignLeft} size={15} /><span className="who">MK</span></span>
                   <p className="last" aria-live="off">{w.steps.map((step, index) => <span key={index} data-line={index} data-done-text={step.done}>{step.state} · {step.when}</span>)}</p>
                 </article>
@@ -75,7 +88,7 @@ export function Landing({ lang, known }: { lang: Locale; known: boolean }) {
           <div className="reels">
             {FILMS.map(({ file, words, time, width, height }) => (
               <figure key={file}>
-                <video data-film controls playsInline preload="none" poster={`/film/${file}.webp`} width={width} height={height} aria-label={w.film[words]}><source src={`/film/${file}.mp4`} type="video/mp4" /></video>
+                <video data-film controls playsInline preload="none" poster={`/film/${file}.webp${CUT}`} width={width} height={height} aria-label={w.film[words]}><source src={`/film/${file}.mp4${CUT}`} type="video/mp4" /></video>
                 <figcaption>{w.film[words]}, {time}</figcaption>
               </figure>
             ))}
@@ -91,11 +104,31 @@ export function Landing({ lang, known }: { lang: Locale; known: boolean }) {
                 <h3>{side.name}</h3>
                 <ul>{side.rows.map(([group, title, detail], index) => (
                   <li key={title}>{(index === 0 || side.rows[index - 1]![0] !== group) && <p className={!side.doing && index === 0 ? "group late" : "group"}>{group}</p>}
-                    <div className="line"><span className="ring" /><span className="what"><strong>{title}</strong><span>{detail}</span></span>
-                      {side.doing && index < 2 && <span className="acts"><Icon of={Phone} size={18} /><Icon of={MapPin} size={18} /></span>}{(!side.doing || index === 2) && <span className="acts"><Icon of={ArrowRightLeft} size={18} /></span>}</div></li>
+                    <div className="line"><Disc at={STAGES[side.doing ? "doing" : "following"][index]!} /><span className="what"><strong>{title}</strong><span>{detail}</span></span>
+                      <span className="acts">{side.doing && index < 2 && <><Icon of={Phone} size={18} /><Icon of={MapPin} size={18} /></>}<Icon of={Ellipsis} size={18} /></span></div></li>
                 ))}</ul>
               </div>
             ))}
+          </div>
+        </section>
+
+        <section className="past">
+          <div className="lead"><h2>{w.past.title}</h2><p>{w.past.text}</p></div>
+          <div className="pair">
+            <div className="sheet">
+              <h3>{w.past.events}</h3>
+              {w.past.days.map(([day, events]) => (
+                <div key={day}><h4>{day}</h4>
+                  <ul>{events.map(([initials, who, job, did, where]) => <li key={did}><span className="face">{initials}</span><p>{who} <strong>{job}</strong> {did}<small>{where}</small></p></li>)}</ul></div>
+              ))}
+            </div>
+            <div className="sheet">
+              <h3>{w.past.summary}</h3><p className="range">{w.past.range}</p>
+              <dl>{w.past.numbers.map(([value, name]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+              <h4>{w.past.finished}</h4>
+              <ul className="jobs">{w.past.jobs.map(([job, when]) => <li key={job}><Disc at={3} /><p>{job}<small>{when}</small></p></li>)}</ul>
+              <p className="range">{w.past.more}</p>
+            </div>
           </div>
         </section>
 
@@ -105,6 +138,7 @@ export function Landing({ lang, known }: { lang: Locale; known: boolean }) {
             <p className="question">{w.ask.question}</p>
             <div className="answer"><img src="/mark.png" alt="Panok" width="64" height="64" loading="lazy" /><p>{w.ask.answer} <span className="cite">{w.ask.link}</span></p></div>
           </div>
+          <ul className="ready">{w.ask.ready.map((question) => <li key={question}>{question}</li>)}</ul>
           <p className="note">{w.ask.text}</p>
         </section>
 

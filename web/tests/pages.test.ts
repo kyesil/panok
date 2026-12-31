@@ -28,7 +28,7 @@ describe("pages", () => {
 
   it("shows both films, with files that exist", async () => {
     const { text } = await open("/");
-    const files = [...text.matchAll(/(?:src|poster)="(\/film\/[^"]+)"/g)].map((found) => found[1]!);
+    const files = [...text.matchAll(/(?:src|poster)="(\/film\/[^"?]+)\?v=\d+"/g)].map((found) => found[1]!);
     expect(files).toEqual(["/film/panok-film.webp", "/film/panok-film.mp4", "/film/panok-reel.webp", "/film/panok-reel.mp4"]);
     for (const file of files) expect(existsSync(`public${file}`), file).toBe(true);
   });

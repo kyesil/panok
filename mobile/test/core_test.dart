@@ -46,11 +46,11 @@ void main() {
   });
 
   test('server addresses: https everywhere, http only on the local network', () {
-    expect('${parseServer('panok.firma.com')}', 'https://panok.firma.com');
-    expect('${parseServer(' https://Panok.Firma.com/ui/ ')}', 'https://panok.firma.com');
+    expect('${parseServer('panok.firma.example')}', 'https://panok.firma.example');
+    expect('${parseServer(' https://Panok.Firma.example/ui/ ')}', 'https://panok.firma.example');
     expect('${parseServer('192.168.1.20:4321')}', 'http://192.168.1.20:4321');
     expect('${parseServer('10.0.2.2:4321')}', 'http://10.0.2.2:4321');
-    for (final bad in ['', 'http://panok.firma.com', 'http://10.evil.com', 'http://192.168.evil.com', 'ftp://panok.firma.com', 'https://a:b@panok.firma.com', 'iki kelime']) {
+    for (final bad in ['', 'http://panok.firma.example', 'http://10.evil.example', 'http://192.168.evil.example', 'ftp://panok.firma.example', 'https://a:b@panok.firma.example', 'iki kelime']) {
       expect(parseServer(bad), isNull, reason: bad);
     }
   });

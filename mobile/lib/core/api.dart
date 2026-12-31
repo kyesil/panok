@@ -28,7 +28,7 @@ class ApiError implements Exception {
 
 const defaultServer = String.fromEnvironment('PANOK_SERVER', defaultValue: 'https://panok.ewaverim.com');
 
-/// Turns what someone typed ("panok.firma.com", "192.168.1.20:4321") into a server address, or null when it cannot be one.
+/// Turns what someone typed ("panok.firma.example", "192.168.1.20:4321") into a server address, or null when it cannot be one.
 /// Plain http carries passwords in the clear, so it is only accepted for addresses that never leave the local network.
 Uri? parseServer(String input) {
   var text = input.trim();

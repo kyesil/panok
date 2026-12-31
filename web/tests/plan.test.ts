@@ -95,17 +95,17 @@ it("answers with the asker's own ChatGPT plan, and with nobody else's", alone(as
 
 it("opens a ChatGPT plan only to the accounts the server names", alone(async () => {
   const [ayse, mehmet] = [await person("Ayse"), await person("Mehmet")];
-  vi.stubEnv("APP_URL", "https://panok.ornek.com");
+  vi.stubEnv("APP_URL", "https://panok.ornek.example");
   const seen = async (who: typeof ayse) => [(await who.go("GET", "/me")).data.server.chatgpt, (await who.go("GET", "/me/chatgpt")).data.open, (await who.go("POST", "/me/chatgpt/start")).status];
   expect(await seen(ayse)).toEqual([false, false, 403]);
-  vi.stubEnv("CHATGPT_PLAN", `baska@ornek.com, ${ayse.email.toUpperCase()}`);
+  vi.stubEnv("CHATGPT_PLAN", `baska@ornek.example, ${ayse.email.toUpperCase()}`);
   expect(await seen(ayse)).toEqual([true, true, 200]);
   expect(await seen(mehmet)).toEqual([false, false, 403]);
   expect(new URL((await ayse.go("POST", "/me/chatgpt/start")).data.url).searchParams.get("redirect_uri")).toBe("http://127.0.0.1:1455/auth/callback");
   // Taken off the list, an earlier sign-in is no longer used.
   await db.update(t.chatgptPlans).set({ tokensSealed: "x", model: "gpt-plan" }).where(eq(t.chatgptPlans.userId, ayse.id));
   expect((await ayse.at("GET", "")).data.ai).toMatchObject({ plan: { model: "gpt-plan" } });
-  vi.stubEnv("CHATGPT_PLAN", "baska@ornek.com");
+  vi.stubEnv("CHATGPT_PLAN", "baska@ornek.example");
   expect((await ayse.at("GET", "")).data.ai).toBeNull();
   expect((await ayse.at("POST", "/ai/ask", { turns: [{ role: "user", content: "?" }] })).data.error.code).toBe("ai_not_configured");
 }));
@@ -114,7 +114,7 @@ it("tidies a typed address and leaves the usual one alone", () => {
   const ollama = presetOf("ollama")!, custom = presetOf("custom")!;
   expect(tidyUrl(ollama, "")).toBeNull();
   expect(tidyUrl(custom, "192.168.1.5:8000")).toBe("http://192.168.1.5:8000/v1");
-  expect(tidyUrl(custom, "https://ai.ornek.com/v1/")).toBe("https://ai.ornek.com/v1");
+  expect(tidyUrl(custom, "https://ai.ornek.example/v1/")).toBe("https://ai.ornek.example/v1");
 });
 
 it("names the card inside the sentence", () => {
@@ -144,7 +144,7 @@ it("keeps contacts without an institution, and says on a card's face what it is 
   const [ayse, veli] = [await person("Ayse"), await person("Veli")];
   const { columns } = await board(ayse);
   const { data: contact } = await ayse.at("POST", "/contacts", { name: "Hasan Usta", phone: "0532" });
-  const { data: card } = await ayse.at("POST", "/cards", { columnId: columns[0].id, title: "Ara", contactId: contact.id, description: "**Kuyu** [haritası](https://ornek.com) hazır\n\n- pompa" });
+  const { data: card } = await ayse.at("POST", "/cards", { columnId: columns[0].id, title: "Ara", contactId: contact.id, description: "**Kuyu** [haritası](https://ornek.example) hazır\n\n- pompa" });
   const { data: home } = await ayse.at("GET", "/home");
   expect(home).toMatchObject({ openTotal: 1, open: [{ id: card.id, contactId: contact.id, excerpt: expect.stringContaining("Kuyu haritası hazır") }], assigned: [] });
   const { data: other } = await veli.at("POST", "/contacts", { name: "Yabancı" });

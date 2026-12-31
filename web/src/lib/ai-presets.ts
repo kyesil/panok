@@ -57,8 +57,8 @@ export const PRESETS: Preset[] = [
   local("textgen", "text-generation-webui", 5000, "https://github.com/oobabooga/text-generation-webui"),
   local("koboldcpp", "KoboldCpp", 5001, "https://github.com/LostRuins/koboldcpp"),
   local("litellm", "LiteLLM", 4000, "https://docs.litellm.ai"),
-  { id: "custom", name: "OpenAI uyumlu", kind: "chat", group: "custom", url: "", ownUrl: true, example: "https://ornek.com/v1", keyless: true, model: "" },
-  { id: "custom-anthropic", name: "Anthropic uyumlu", kind: "anthropic", group: "custom", url: "", ownUrl: true, example: "https://ornek.com", keyless: true, model: "" },
+  { id: "custom", name: "OpenAI uyumlu", kind: "chat", group: "custom", url: "", ownUrl: true, example: "https://ornek.example/v1", keyless: true, model: "" },
+  { id: "custom-anthropic", name: "Anthropic uyumlu", kind: "anthropic", group: "custom", url: "", ownUrl: true, example: "https://ornek.example", keyless: true, model: "" },
 ];
 export const presetOf = (id: string) => PRESETS.find((preset) => preset.id === id);
 /** What a workspace may bring a key for: fixed addresses out on the internet. Only who runs the server may name an address. */
